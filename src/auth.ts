@@ -3,7 +3,7 @@ import { APIError, createAuthMiddleware } from "better-auth/api";
 import { emailOTP, jwt } from "better-auth/plugins";
 import { oauthProvider } from "@better-auth/oauth-provider";
 import { sendResendEmail } from "./email/resend.ts";
-import { firstPartyClientDiscovery } from "./trusted-clients.ts";
+import { createFirstPartyClientDiscovery, resolvePilothouseRedirectUri } from "./trusted-clients.ts";
 
 export const AUTH_PATH = "/api/auth";
 export const SEND_OTP_PATH = "/email-otp/send-verification-otp";
@@ -18,6 +18,8 @@ export interface Env {
   RESEND_API_KEY?: string;
   /** Local testing only: a loopback URL that captures mail instead of Resend. */
   RESEND_API_URL?: string;
+  /** Native-app callback of the Pilothouse client; defaults to dev.pilothouse.passport:/callback. */
+  PILOTHOUSE_REDIRECT_URI?: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
   GITHUB_CLIENT_ID?: string;
@@ -57,7 +59,9 @@ export function authOptions(env: Pick<Env, "BETTER_AUTH_URL" | "BETTER_AUTH_SECR
     secret: env.BETTER_AUTH_SECRET,
     baseURL: issuer,
     basePath: AUTH_PATH,
-    logger: { disabled: true },
+    // Warn and above only: debug/info would log request details (OTP codes,
+    // tokens, cookies must never be logged).
+    logger: { level: "warn" },
     emailAndPassword: { enabled: false },
     socialProviders: socialProviders(env as Env),
     rateLimit: {
@@ -65,7 +69,9 @@ export function authOptions(env: Pick<Env, "BETTER_AUTH_URL" | "BETTER_AUTH_SECR
       storage: "database",
       // Local e2e runs drive many OTP sign-ins through one server; relax the
       // strict default windows only in the local environment. Production
-      // keeps Better Auth's defaults (sign-in 3/10s, OTP mail 3/60s).
+      // keeps the email-otp plugin's own rules, which override these paths:
+      // /email-otp/send-verification-otp and /sign-in/email-otp are both
+      // limited to 3 requests per 60 seconds.
       ...(env.ENVIRONMENT === "local" ? {
         customRules: {
           "/email-otp/send-verification-otp": { window: 60, max: 100 },
@@ -95,7 +101,14 @@ export function authOptions(env: Pick<Env, "BETTER_AUTH_URL" | "BETTER_AUTH_SECR
         loginPage: `${issuer}/sign-in`,
         consentPage: `${issuer}/consent`,
         allowDynamicClientRegistration: false,
-        extensions: [{ clientDiscovery: firstPartyClientDiscovery }],
+        // Only the code-declared first-party clients may exist: every
+        // session-authenticated client mutation (create / update / delete /
+        // rotate / list / read) is denied through the official privileges hook.
+        clientPrivileges: () => false,
+        // The provider never grants identity claims beyond openid, nor any
+        // scope beyond offline access.
+        scopes: ["openid", "offline_access"],
+        extensions: [{ clientDiscovery: createFirstPartyClientDiscovery(resolvePilothouseRedirectUri(env.PILOTHOUSE_REDIRECT_URI)) }],
       }),
       emailOTP({
         otpLength: 6,
@@ -104,11 +117,16 @@ export function authOptions(env: Pick<Env, "BETTER_AUTH_URL" | "BETTER_AUTH_SECR
         storeOTP: "hashed",
         disableSignUp: false,
         async sendVerificationOTP({ email, otp, type }, request) {
-          if (type !== "sign-in" || !env.RESEND_API_KEY) return;
+          if (type !== "sign-in") return;
+          // A failed send must fail the request: the OTP is already stored, so
+          // answering success would tell the user a code was sent that never
+          // arrived. (This runs inline: no backgroundTasks handler is set, so
+          // a throw here propagates to a 500 on the send endpoint.)
+          if (!env.RESEND_API_KEY) throw new Error("RESEND_API_KEY is not configured; cannot send the sign-in code");
           const headers = request?.headers;
           const language = headers?.get("x-idoris-language") === "zh" ? "zh"
             : (headers?.get("accept-language") ?? "").toLowerCase().startsWith("zh") ? "zh" : "en";
-          await sendResendEmail({
+          const result = await sendResendEmail({
             apiKey: env.RESEND_API_KEY,
             from: env.MAIL_FROM,
             to: email,
@@ -119,6 +137,7 @@ export function authOptions(env: Pick<Env, "BETTER_AUTH_URL" | "BETTER_AUTH_SECR
             tag: "idoris_sign_in_otp",
             endpoint: env.RESEND_API_URL,
           });
+          if (!result.ok) throw new Error(`Failed to send the sign-in code email: ${result.error}`);
         },
       }),
     ],
@@ -132,8 +151,13 @@ export function authOptions(env: Pick<Env, "BETTER_AUTH_URL" | "BETTER_AUTH_SECR
   };
 }
 
-export function createAuth(env: Env, ctx: ExecutionContext) {
-  if (!env.BETTER_AUTH_SECRET?.trim()) throw new Error("BETTER_AUTH_SECRET is required");
+export function createAuth(env: Env) {
+  // Startup guards: a missing/blank secret or one shorter than 32 characters
+  // must fail loudly (Better Auth only warns about short secrets), and an
+  // invalid PILOTHOUSE_REDIRECT_URI throws inside authOptions below.
+  if (!env.BETTER_AUTH_SECRET?.trim() || env.BETTER_AUTH_SECRET.trim().length < 32) {
+    throw new Error("BETTER_AUTH_SECRET is required and must be at least 32 characters of random data");
+  }
   const options = authOptions(env);
   return betterAuth({
     ...options,
@@ -141,7 +165,10 @@ export function createAuth(env: Env, ctx: ExecutionContext) {
     advanced: {
       ...options.advanced,
       ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] },
-      backgroundTasks: { handler: (task) => ctx.waitUntil(task) },
+      // No backgroundTasks handler on purpose: with one set, Better Auth runs
+      // the OTP email send detached and swallows its errors, so a failed send
+      // could not fail the send-verification-otp request. Awaiting the send
+      // inline keeps mail failures visible to the caller.
     },
   } as BetterAuthOptions);
 }

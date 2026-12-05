@@ -8,8 +8,21 @@ iDoris 的统一登录服务（Passport）。纯 [Better Auth](https://www.bette
 
 - 邮箱验证码登录：6 位数字码，10 分钟有效，5 次尝试机会，验证码以哈希形式存库，通过 Resend HTTP API 发送。
 - OIDC Provider：`authorization_code` + `refresh_token` 授权码流程，强制 PKCE S256，id_token 用 EdDSA（Ed25519）签名，公钥通过 `/api/auth/jwks` 发布，发现文档在 `/.well-known/openid-configuration`。
-- 登录页 `/sign-in`、同意页 `/consent`：中英双语，无外部资源。同意后跳回授权请求里签名过的 redirect_uri；原生 App 的自定义 scheme（如 `dev.pilothouse.passport:/callback`）只有与本次授权请求的 redirect_uri 完全一致才会跳转，`javascript:` / `data:` / `blob:` / `file:` 一律拒绝。
-- 第一方客户端登记：Pilothouse macOS 客户端以代码声明方式登记（见下）。
+- 登录页 `/sign-in`、同意页 `/consent`：中英双语，无外部资源。同意后跳回授权请求里签名过的 redirect_uri；原生 App 的自定义 scheme（如 `dev.pilothouse.passport:/callback`）只有与本次授权请求的 redirect_uri 完全一致才会跳转；http(s) 跳转只允许本源站的 `/consent`、`/sign-in`；`javascript:` / `data:` / `blob:` / `file:` 一律拒绝。页面带 CSP（含 `frame-ancestors 'none'`）和 `X-Frame-Options: DENY`。
+- 第一方客户端登记：Pilothouse macOS 客户端以代码声明方式登记（见下），会话用户无法通过 `/oauth2/create-client` 等接口登记、修改、删除、轮换或列出任何 OAuth 客户端（官方 `clientPrivileges` 全部拒绝）；provider 只提供 `openid`、`offline_access` 两个 scope，申请 `email` / `profile` 会在 authorize 端点以 `invalid_scope` 拒绝。
+- 发信失败会让发码接口返回错误，不会回成功；日志只输出 warn 及以上，不记录验证码、令牌、cookie。
+
+## 配置项
+
+| 环境变量 | 说明 |
+| --- | --- |
+| `BETTER_AUTH_URL` | 服务根地址，如 `https://passport.idoris.ai` |
+| `BETTER_AUTH_SECRET` | 签名密钥，至少 32 个随机字符；不足 32 字符会在启动时报错 |
+| `MAIL_FROM` | 发信发件人 |
+| `RESEND_API_KEY` | Resend API key；缺失时发码接口直接失败 |
+| `RESEND_API_URL` | 仅本地测试：指向 loopback 收信服务 |
+| `ENVIRONMENT` | `local` 时放宽限流；生产保持 3 次/60 秒 |
+| `PILOTHOUSE_REDIRECT_URI` | Pilothouse 原生回调地址，默认 `dev.pilothouse.passport:/callback`；只接受「反向域名 scheme + `:/callback`」的无 host 格式（如本地预览构建用 `dev.pilothouse.preview:/callback`），非法值启动时报错 |
 
 ## 本地开发
 
@@ -29,7 +42,7 @@ pnpm test        # 端到端测试：自动起 wrangler dev + 本地 D1 + 本地
 pnpm typecheck   # tsc --noEmit
 ```
 
-`pnpm test` 会覆盖断言：JWKS 含 EdDSA 公钥、OIDC 发现文档地址正确、authorize 跳 /sign-in、发验证码 → 验证 → 同意 → 拿到原生 scheme 回调、PKCE 换 token、JWKS 验签 id_token（alg/iss/aud/nonce/sub）、refresh_token 换新 id_token、错误 code_verifier / redirect_uri / 未登记 client_id 被拒、同邮箱 sub 稳定、不同邮箱 sub 不同。
+`pnpm test` 分两个阶段跑：`ENVIRONMENT=local` 下跑 `test/e2e.test.ts`（完整流程 + 否定用例），再以 `ENVIRONMENT=production` 跑 `test/rate-limit.test.ts`（发码超限返回 429）。每个用例用独立邮箱并取该邮箱最新一封邮件里的验证码。断言覆盖：JWKS 含 EdDSA 公钥、OIDC 发现文档（含 `scopes_supported` 只有 openid/offline_access）、authorize 跳 /sign-in、发验证码 → 验证 → 首次授权必须出现并提交同意页 → 拿到原生 scheme 回调、PKCE 换 token、JWKS 验签 id_token（alg/iss/aud/nonce/sub）、refresh_token 换新 id_token、缺 code_challenge 的 authorize 被拒、授权码二次使用被拒、refresh 轮换后旧 token 失效且重放使整组作废、authorize 上未登记的 redirect_uri 不进入登录页、申请 email/profile scope 被 `invalid_scope` 拒绝、已登录会话调用 create/list/update/delete-client 均 401、错误 code_verifier / redirect_uri / 未登记 client_id 被拒、同邮箱 sub 稳定、不同邮箱 sub 不同、生产配置下发码超限 429。
 
 ## 部署
 
@@ -46,7 +59,7 @@ Pilothouse 是第一方公开客户端（public client），参数写死：
 | 参数 | 值 |
 | --- | --- |
 | client_id | `pilothouse-macos` |
-| redirect_uri | `dev.pilothouse.passport:/callback` |
+| redirect_uri | `dev.pilothouse.passport:/callback`（可用 `PILOTHOUSE_REDIRECT_URI` 改，如预览构建的 `dev.pilothouse.preview:/callback`） |
 | token_endpoint_auth_method | `none`（无 secret） |
 | PKCE | 强制 S256 |
 | grant types | `authorization_code`、`refresh_token` |
@@ -69,6 +82,14 @@ GET /api/auth/oauth2/authorize?response_type=code&client_id=pilothouse-macos
 ```
 
 发现文档：`https://passport.idoris.ai/.well-known/openid-configuration`；公钥：`https://passport.idoris.ai/api/auth/jwks`。
+
+## 安全说明
+
+- **客户端登记完全关闭**：动态注册（`POST /oauth2/register`）关闭，且官方 `clientPrivileges` 对 create/update/delete/rotate/list/read 全部拒绝——任何已登录会话都无法登记自己的 OAuth 客户端。唯一存在的客户端是代码声明的第一方客户端（`clientDiscovery` 扩展，存量行以代码定义为准）。
+- **scope 收窄**：provider 只签发 `openid`、`offline_access`；id_token 不含 email 等用户属性。
+- **自定义 scheme 的平台限制**：`dev.pilothouse.passport` 这类自定义 scheme 可以被另一只 macOS App 声明。PKCE S256 能挡住「截走别人发起的授权码」，挡不住「恶意 App 自己发起授权、用户在真登录页上同意、回调落回这只 App」——这是公开客户端 + 自定义 scheme 的平台限制，不是实现漏洞。
+- **jwt 插件的 `/api/auth/token`**：该端点会签发一把与 id_token 同源（同一 JWKS 私钥）的 JWT，但它的 `aud` 是 issuer 自己、载荷是用户记录，不是 OAuth id_token。Pilothouse 必须核对 `aud === pilothouse-macos`，不能只认 issuer 和签名。
+- **密钥**：`BETTER_AUTH_SECRET` 至少 32 个随机字符，短密钥启动即报错；日志只输出 warn 及以上，不记录验证码、令牌、cookie。
 
 ## 目录结构
 

@@ -1,5 +1,7 @@
 // End-to-end tests for the iDoris passport worker, run against a local
 // `wrangler dev` by scripts/run-tests.mjs. Env: TEST_BASE_URL, MAIL_CAPTURE_URL.
+// Every test case uses its own email address and reads the latest mail sent
+// to that address, so cases never pick up each other's OTP codes.
 import assert from "node:assert/strict";
 import { createHash, createPublicKey, randomBytes, verify as cryptoVerify } from "node:crypto";
 import test from "node:test";
@@ -19,6 +21,13 @@ function b64url(buf: Buffer | string): string {
 function pkce() {
   const verifier = b64url(randomBytes(48));
   return { verifier, challenge: b64url(createHash("sha256").update(verifier).digest()) };
+}
+
+let emailCounter = 0;
+/** A fresh mailbox per call, so tests never share OTP codes. */
+function freshEmail(): string {
+  emailCounter += 1;
+  return `user-${Date.now()}-${emailCounter}@example.com`;
 }
 
 class CookieJar {
@@ -54,6 +63,14 @@ async function post(path: string, body: unknown, jar?: CookieJar): Promise<{ sta
   return { status: response.status, json, response };
 }
 
+async function get(path: string, jar?: CookieJar): Promise<{ status: number; json: any }> {
+  const response = await fetch(`${AUTH}${path}`, {
+    headers: { Accept: "application/json", Origin: BASE, ...(jar?.header() ? { Cookie: jar.header() } : {}) },
+  });
+  jar?.store(response);
+  return { status: response.status, json: await response.json().catch(() => null) };
+}
+
 async function postForm(path: string, params: Record<string, string>): Promise<{ status: number; json: any }> {
   const response = await fetch(`${AUTH}${path}`, {
     method: "POST",
@@ -68,6 +85,7 @@ async function latestMail(to: string): Promise<Mail | null> {
   return (await res.json()) as Mail | null;
 }
 
+/** Polls the latest mail for this address only, until a 6-digit code appears. */
 async function waitForOtp(to: string, timeoutMs = 15_000): Promise<string> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
@@ -110,39 +128,63 @@ async function authorizeLocation(url: string): Promise<string> {
   return json.url as string;
 }
 
-/** Runs authorize -> sign-in (email OTP) -> consent, returns the callback params. */
-async function loginAndAuthorize(email: string): Promise<{ code: string; state: string; jar: CookieJar; verifier: string }> {
-  const { verifier, challenge } = pkce();
-  const state = b64url(randomBytes(16));
-  const nonce = b64url(randomBytes(16));
-
-  const location = await authorizeLocation(authorizeUrl(challenge, { state, nonce }));
-  assert.ok(location.includes("/sign-in"), `expected sign-in redirect, got ${location}`);
-  const oauthQuery = new URL(location, BASE).search.slice(1);
-
+/** Sends an OTP and signs in, returning the session cookie jar. */
+async function signIn(email: string): Promise<CookieJar> {
   const send = await post("/email-otp/send-verification-otp", { email, type: "sign-in" });
   assert.equal(send.status, 200, `send otp failed: ${JSON.stringify(send.json)}`);
   const otp = await waitForOtp(email);
-
   const jar = new CookieJar();
-  const signIn = await post("/sign-in/email-otp", { email, otp, oauth_query: oauthQuery }, jar);
-  assert.equal(signIn.status, 200, `sign-in failed: ${JSON.stringify(signIn.json)}`);
-  assert.equal(signIn.json?.redirect, true);
+  const result = await post("/sign-in/email-otp", { email, otp }, jar);
+  assert.equal(result.status, 200, `sign-in failed: ${JSON.stringify(result.json)}`);
+  assert.ok(jar.header().length > 0, "sign-in must set a session cookie");
+  return jar;
+}
 
-  let url: string = signIn.json.url;
+/**
+ * Runs authorize -> sign-in (email OTP) -> consent, returns the callback params.
+ * The first authorization of a fresh account must land on the consent page,
+ * and the consent is submitted explicitly — a flow that skips it must fail here.
+ */
+async function loginAndAuthorize(email: string, opts: { nonce?: string; expectConsent?: boolean } = {}): Promise<{ code: string; state: string; jar: CookieJar; verifier: string }> {
+  const expectConsent = opts.expectConsent ?? true;
+  const { verifier, challenge } = pkce();
+  const state = b64url(randomBytes(16));
+
+  const location = await authorizeLocation(authorizeUrl(challenge, { state, ...(opts.nonce ? { nonce: opts.nonce } : {}) }));
+  assert.ok(location.includes("/sign-in"), `expected sign-in redirect, got ${location}`);
+  const oauthQuery = new URL(location, BASE).search.slice(1);
+
+  const session = await signInWithQuery(email, oauthQuery);
+
+  let url: string = session.url;
   if (url.includes("/consent")) {
     const consentQuery = new URL(url, BASE).search.slice(1);
-    const consent = await post("/oauth2/consent", { accept: true, oauth_query: consentQuery }, jar);
+    const consent = await post("/oauth2/consent", { accept: true, oauth_query: consentQuery }, session.jar);
     assert.equal(consent.status, 200, `consent failed: ${JSON.stringify(consent.json)}`);
     assert.equal(consent.json?.redirect, true);
     url = consent.json.url;
+  } else {
+    assert.ok(!expectConsent, `expected the consent page on first authorization, got ${url}`);
   }
+
   assert.ok(url.startsWith(`${REDIRECT_URI}?`), `expected native callback, got ${url}`);
   const callback = new URL(url);
   const code = callback.searchParams.get("code");
   assert.ok(code, "callback must carry a code");
   assert.equal(callback.searchParams.get("state"), state);
-  return { code, state, jar, verifier };
+  return { code, state, jar: session.jar, verifier };
+}
+
+/** Signs in with a signed oauth_query; returns the session jar and the post-login url. */
+async function signInWithQuery(email: string, oauthQuery: string): Promise<{ jar: CookieJar; url: string }> {
+  const send = await post("/email-otp/send-verification-otp", { email, type: "sign-in" });
+  assert.equal(send.status, 200, `send otp failed: ${JSON.stringify(send.json)}`);
+  const otp = await waitForOtp(email);
+  const jar = new CookieJar();
+  const signInRes = await post("/sign-in/email-otp", { email, otp, oauth_query: oauthQuery }, jar);
+  assert.equal(signInRes.status, 200, `sign-in failed: ${JSON.stringify(signInRes.json)}`);
+  assert.equal(signInRes.json?.redirect, true);
+  return { jar, url: signInRes.json.url as string };
 }
 
 async function exchangeCode(code: string, verifier: string, redirectUri = REDIRECT_URI) {
@@ -152,6 +194,14 @@ async function exchangeCode(code: string, verifier: string, redirectUri = REDIRE
     code,
     code_verifier: verifier,
     redirect_uri: redirectUri,
+  });
+}
+
+async function refresh(refreshToken: string) {
+  return postForm("/oauth2/token", {
+    grant_type: "refresh_token",
+    client_id: CLIENT_ID,
+    refresh_token: refreshToken,
   });
 }
 
@@ -198,6 +248,7 @@ test("jwks exposes an EdDSA key and OIDC discovery is correct", async () => {
   assert.equal(doc.token_endpoint, `${AUTH}/oauth2/token`);
   assert.equal(doc.jwks_uri, `${AUTH}/jwks`);
   assert.ok(doc.code_challenge_methods_supported?.includes("S256"));
+  assert.deepEqual(doc.scopes_supported, ["openid", "offline_access"], "only openid and offline_access are offered");
 });
 
 test("pilothouse-macos is registered; authorize redirects to /sign-in", async () => {
@@ -210,7 +261,7 @@ test("pilothouse-macos is registered; authorize redirects to /sign-in", async ()
 
 test("full authorization code flow: OTP sign-in, consent, PKCE token exchange, refresh", async (t) => {
   const jwk = await jwksEd25519Key();
-  const email = "alice@example.com";
+  const email = freshEmail();
   const { code, verifier } = await loginAndAuthorize(email);
 
   const token = await exchangeCode(code, verifier);
@@ -221,11 +272,7 @@ test("full authorization code flow: OTP sign-in, consent, PKCE token exchange, r
 
   const idPayload = assertValidIdToken(token.json.id_token, { aud: CLIENT_ID }, jwk);
 
-  const refreshed = await postForm("/oauth2/token", {
-    grant_type: "refresh_token",
-    client_id: CLIENT_ID,
-    refresh_token: token.json.refresh_token,
-  });
+  const refreshed = await refresh(token.json.refresh_token);
   assert.equal(refreshed.status, 200, `refresh failed: ${JSON.stringify(refreshed.json)}`);
   assert.ok(refreshed.json.id_token, "refreshed id_token present");
   const refreshedPayload = assertValidIdToken(refreshed.json.id_token, { aud: CLIENT_ID }, jwk);
@@ -233,20 +280,8 @@ test("full authorization code flow: OTP sign-in, consent, PKCE token exchange, r
 
   await t.test("nonce is carried into the id_token", async () => {
     const nonce = b64url(randomBytes(16));
-    const { verifier: v, challenge } = pkce();
-    const location = await authorizeLocation(`${AUTH}/oauth2/authorize?response_type=code&client_id=${CLIENT_ID}&redirect_uri=${encodeURIComponent(REDIRECT_URI)}&scope=openid%20offline_access&state=s&nonce=${nonce}&code_challenge=${challenge}&code_challenge_method=S256`);
-    const oauthQuery = new URL(location, BASE).search.slice(1);
-    await post("/email-otp/send-verification-otp", { email, type: "sign-in" });
-    const otp = await waitForOtp(email);
-    const jar = new CookieJar();
-    const signIn = await post("/sign-in/email-otp", { email, otp, oauth_query: oauthQuery }, jar);
-    let url: string = signIn.json.url;
-    if (url.includes("/consent")) {
-      const consent = await post("/oauth2/consent", { accept: true, oauth_query: new URL(url, BASE).search.slice(1) }, jar);
-      url = consent.json.url;
-    }
-    const code2 = new URL(url).searchParams.get("code")!;
-    const token2 = await exchangeCode(code2, v);
+    const fresh = await loginAndAuthorize(freshEmail(), { nonce });
+    const token2 = await exchangeCode(fresh.code, fresh.verifier);
     assert.equal(token2.status, 200);
     const payload = assertValidIdToken(token2.json.id_token, { aud: CLIENT_ID, nonce }, jwk);
     assert.equal(payload.nonce, nonce);
@@ -254,15 +289,15 @@ test("full authorization code flow: OTP sign-in, consent, PKCE token exchange, r
 });
 
 test("negative cases are rejected", async () => {
-  const email = "dave@example.com";
+  const email = freshEmail();
   const { code, verifier } = await loginAndAuthorize(email);
 
   const wrongVerifier = await exchangeCode(code, b64url(randomBytes(48)));
   assert.equal(wrongVerifier.status, 400, `wrong code_verifier must be rejected: ${JSON.stringify(wrongVerifier.json)}`);
   assert.equal(wrongVerifier.json?.error, "invalid_grant");
 
-  const { code: code2, verifier: verifier2 } = await loginAndAuthorize(email);
-  const wrongRedirect = await exchangeCode(code2, verifier2, "dev.pilothouse.passport:/other");
+  const second = await loginAndAuthorize(freshEmail());
+  const wrongRedirect = await exchangeCode(second.code, second.verifier, "dev.pilothouse.passport:/other");
   assert.equal(wrongRedirect.status, 400, `wrong redirect_uri must be rejected: ${JSON.stringify(wrongRedirect.json)}`);
 
   // An unknown client must never reach the sign-in page; Better Auth answers
@@ -276,21 +311,106 @@ test("negative cases are rejected", async () => {
 
 test("sub is stable per email and differs across emails", async () => {
   const jwk = await jwksEd25519Key();
-  const email = "alice@example.com";
+  const email = freshEmail();
   const first = await loginAndAuthorize(email);
   const firstToken = await exchangeCode(first.code, first.verifier);
   assert.equal(firstToken.status, 200);
   const sub1 = assertValidIdToken(firstToken.json.id_token, { aud: CLIENT_ID }, jwk).sub;
 
-  const second = await loginAndAuthorize(email);
+  // Second authorization for the same account: consent is remembered, so no
+  // consent page appears — that is the plugin's documented behavior.
+  const second = await loginAndAuthorize(email, { expectConsent: false });
   const secondToken = await exchangeCode(second.code, second.verifier);
   assert.equal(secondToken.status, 200);
   const sub2 = assertValidIdToken(secondToken.json.id_token, { aud: CLIENT_ID }, jwk).sub;
   assert.equal(sub2, sub1, "same email must yield the same sub");
 
-  const other = await loginAndAuthorize("erin@example.com");
+  const other = await loginAndAuthorize(freshEmail());
   const otherToken = await exchangeCode(other.code, other.verifier);
   assert.equal(otherToken.status, 200);
   const sub3 = assertValidIdToken(otherToken.json.id_token, { aud: CLIENT_ID }, jwk).sub;
   assert.notEqual(sub3, sub1, "different email must yield a different sub");
+});
+
+test("authorize without code_challenge is rejected before any sign-in redirect", async () => {
+  const url = new URL(`${AUTH}/oauth2/authorize`);
+  url.searchParams.set("response_type", "code");
+  url.searchParams.set("client_id", CLIENT_ID);
+  url.searchParams.set("redirect_uri", REDIRECT_URI);
+  url.searchParams.set("scope", "openid offline_access");
+  url.searchParams.set("state", "no-pkce");
+  const location = await authorizeLocation(url.toString());
+  assert.ok(!location.includes("/sign-in"), `must not enter the sign-in page, got ${location}`);
+  assert.ok(location.includes("error=invalid_request"), `expected invalid_request, got ${location}`);
+});
+
+test("authorization code is single-use", async () => {
+  const { code, verifier } = await loginAndAuthorize(freshEmail());
+  const first = await exchangeCode(code, verifier);
+  assert.equal(first.status, 200, `first exchange must succeed: ${JSON.stringify(first.json)}`);
+  const replay = await exchangeCode(code, verifier);
+  assert.equal(replay.status, 400, `code reuse must be rejected: ${JSON.stringify(replay.json)}`);
+  assert.equal(replay.json?.error, "invalid_grant");
+});
+
+test("refresh token rotation invalidates the old token; replay revokes the whole family", async () => {
+  const { code, verifier } = await loginAndAuthorize(freshEmail());
+  const token = await exchangeCode(code, verifier);
+  assert.equal(token.status, 200);
+  const rt1 = token.json.refresh_token;
+  assert.ok(rt1);
+
+  const rotated = await refresh(rt1);
+  assert.equal(rotated.status, 200, `rotation must succeed: ${JSON.stringify(rotated.json)}`);
+  const rt2 = rotated.json.refresh_token;
+  assert.ok(rt2 && rt2 !== rt1, "rotation must issue a new refresh token");
+
+  const oldReplay = await refresh(rt1);
+  assert.equal(oldReplay.status, 400, `the rotated-out token must be invalid: ${JSON.stringify(oldReplay.json)}`);
+
+  const afterReplay = await refresh(rt2);
+  assert.equal(afterReplay.status, 400, `replaying a rotated token must revoke the whole family: ${JSON.stringify(afterReplay.json)}`);
+});
+
+test("authorize with an unregistered redirect_uri never enters the sign-in page", async () => {
+  const url = authorizeUrl(pkce().challenge, { redirect_uri: "dev.pilothouse.passport:/other" });
+  const res = await fetch(url, { redirect: "manual" });
+  const location = res.headers.get("location") ?? "";
+  const body = res.status === 200 ? JSON.stringify(await res.json().catch(() => null)) : "";
+  assert.ok(
+    !location.includes("/sign-in") && !body.includes("/sign-in"),
+    `an unregistered redirect_uri must not reach the sign-in page (status ${res.status}, location ${location}, body ${body})`,
+  );
+});
+
+test("email and profile scopes are rejected at the authorize endpoint", async () => {
+  const location = await authorizeLocation(authorizeUrl(pkce().challenge, { scope: "openid email profile" }));
+  assert.ok(!location.includes("/sign-in"), `must not enter the sign-in page, got ${location}`);
+  assert.ok(location.includes("error=invalid_scope"), `expected invalid_scope, got ${location}`);
+});
+
+test("a signed-in session cannot create, list, update or delete OAuth clients", async () => {
+  const jar = await signIn(freshEmail());
+
+  const create = await post("/oauth2/create-client", {
+    client_name: "attacker app",
+    redirect_uris: ["https://attacker.example/cb"],
+    token_endpoint_auth_method: "none",
+    grant_types: ["authorization_code", "refresh_token"],
+    scope: "openid email offline_access",
+  }, jar);
+  assert.equal(create.status, 401, `create-client must be denied: ${JSON.stringify(create.json)}`);
+
+  const list = await get("/oauth2/get-clients", jar);
+  assert.equal(list.status, 401, `list must be denied: ${JSON.stringify(list.json)}`);
+
+  const update = await post("/oauth2/update-client", { client_id: CLIENT_ID, update: { client_name: "hijacked" } }, jar);
+  assert.equal(update.status, 401, `update must be denied: ${JSON.stringify(update.json)}`);
+
+  const del = await post("/oauth2/delete-client", { client_id: CLIENT_ID }, jar);
+  assert.equal(del.status, 401, `delete must be denied: ${JSON.stringify(del.json)}`);
+
+  // The first-party client is untouched and still works.
+  const location = await authorizeLocation(authorizeUrl(pkce().challenge, { state: "s" }));
+  assert.ok(location.includes("/sign-in?"), "pilothouse-macos must still resolve");
 });

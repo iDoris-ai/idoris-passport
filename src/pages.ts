@@ -133,12 +133,20 @@ async function api(path, body) {
   }
   return response.json();
 }
-// A native app's callback (e.g. dev.pilothouse.passport:/callback) is followed only when
-// it is exactly the redirect_uri of this signed authorization request.
+// Only two kinds of post-login targets are followed:
+//  1. same-origin /consent or /sign-in pages of this service;
+//  2. a native app callback (e.g. dev.pilothouse.passport:/callback) that is
+//     exactly the redirect_uri of this signed authorization request (the query
+//     string may only carry what the server appends: code, state, iss).
+// Any other http(s) URL — including protocol-relative ones — is refused.
 function safeRedirectTarget(target) {
   if (typeof target !== "string" || !target) return null;
   const url = new URL(target, window.location.origin);
-  if (url.protocol === "https:" || url.protocol === "http:") return url.href;
+  if (url.protocol === "https:" || url.protocol === "http:") {
+    if (url.origin !== window.location.origin) return null;
+    if (url.pathname !== "/consent" && url.pathname !== "/sign-in") return null;
+    return url.href;
+  }
   if (/^(javascript|data|vbscript|blob|file):$/i.test(url.protocol)) return null;
   const expected = oauthQuery ? new URLSearchParams(oauthQuery).get("redirect_uri") : null;
   if (!expected) return null;
@@ -162,6 +170,7 @@ ${script}
       "Content-Security-Policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
       "Referrer-Policy": "no-referrer",
       "X-Content-Type-Options": "nosniff",
+      "X-Frame-Options": "DENY",
     },
   });
 }

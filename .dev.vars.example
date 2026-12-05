@@ -11,3 +11,9 @@ RESEND_API_KEY=re_xxxxxxxx
 # Local testing only: point this at a loopback mail-capture server
 # (e.g. http://127.0.0.1:9999/emails) to intercept outgoing mail.
 # RESEND_API_URL=http://127.0.0.1:9999/emails
+
+# Pilothouse native-app callback URI. Only the form
+# <reverse-domain scheme>:/callback with no host is accepted (anything else
+# fails at startup). Default: dev.pilothouse.passport:/callback
+# Local preview builds use: PILOTHOUSE_REDIRECT_URI=dev.pilothouse.preview:/callback
+# PILOTHOUSE_REDIRECT_URI=dev.pilothouse.passport:/callback
