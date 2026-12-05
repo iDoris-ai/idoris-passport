@@ -1,0 +1,87 @@
+# idoris-passport
+
+iDoris 的统一登录服务（Passport）。纯 [Better Auth](https://www.better-auth.com/) 实现，运行在 Cloudflare Workers + D1 上，对外提供标准 OIDC/OAuth2 授权码流程（PKCE S256），目前内置的登录方式是邮箱验证码（email OTP）。
+
+不包含任何 4Seas 专有逻辑：没有问答门槛、没有旧 /v1/connect 协议、没有积分签到、没有 passkey。
+
+## 功能概览
+
+- 邮箱验证码登录：6 位数字码，10 分钟有效，5 次尝试机会，验证码以哈希形式存库，通过 Resend HTTP API 发送。
+- OIDC Provider：`authorization_code` + `refresh_token` 授权码流程，强制 PKCE S256，id_token 用 EdDSA（Ed25519）签名，公钥通过 `/api/auth/jwks` 发布，发现文档在 `/.well-known/openid-configuration`。
+- 登录页 `/sign-in`、同意页 `/consent`：中英双语，无外部资源。同意后跳回授权请求里签名过的 redirect_uri；原生 App 的自定义 scheme（如 `dev.pilothouse.passport:/callback`）只有与本次授权请求的 redirect_uri 完全一致才会跳转，`javascript:` / `data:` / `blob:` / `file:` 一律拒绝。
+- 第一方客户端登记：Pilothouse macOS 客户端以代码声明方式登记（见下）。
+
+## 本地开发
+
+```bash
+pnpm install
+cp .dev.vars.example .dev.vars   # 填入 BETTER_AUTH_SECRET、RESEND_API_KEY；本地测试可配 RESEND_API_URL 指向本地收信服务
+pnpm db:migrate:local             # 应用 migrations 到本地 D1
+pnpm dev                          # 启动 wrangler dev（默认 127.0.0.1:8787）
+```
+
+`.dev.vars` 已被 `.gitignore` 忽略，不要提交。
+
+## 测试
+
+```bash
+pnpm test        # 端到端测试：自动起 wrangler dev + 本地 D1 + 本地邮件截获服务，跑完整 OIDC 流程
+pnpm typecheck   # tsc --noEmit
+```
+
+`pnpm test` 会覆盖断言：JWKS 含 EdDSA 公钥、OIDC 发现文档地址正确、authorize 跳 /sign-in、发验证码 → 验证 → 同意 → 拿到原生 scheme 回调、PKCE 换 token、JWKS 验签 id_token（alg/iss/aud/nonce/sub）、refresh_token 换新 id_token、错误 code_verifier / redirect_uri / 未登记 client_id 被拒、同邮箱 sub 稳定、不同邮箱 sub 不同。
+
+## 部署
+
+1. 建 D1 数据库：`pnpm wrangler d1 create idoris-passport`，把返回的 UUID 填进 `wrangler.jsonc` 的 `d1_databases[0].database_id`（当前是全 0 占位；`pnpm deploy` 会在占位未替换时拒绝执行）。
+2. 跑迁移：`pnpm wrangler d1 migrations apply idoris-passport --remote`。
+3. 设 secret：`pnpm wrangler secret put BETTER_AUTH_SECRET`（以及 `RESEND_API_KEY`）。
+4. 登记客户端：`node scripts/register-client.ts https://passport.idoris.ai`（可重复执行，幂等）。
+5. 部署：`pnpm deploy`，然后在 Cloudflare 仪表盘把 `passport.idoris.ai` 路由到这个 Worker（本仓库不配置 routes）。
+
+## Pilothouse（macOS 客户端）怎么接入
+
+Pilothouse 是第一方公开客户端（public client），参数写死：
+
+| 参数 | 值 |
+| --- | --- |
+| client_id | `pilothouse-macos` |
+| redirect_uri | `dev.pilothouse.passport:/callback` |
+| token_endpoint_auth_method | `none`（无 secret） |
+| PKCE | 强制 S256 |
+| grant types | `authorization_code`、`refresh_token` |
+| scope | `openid offline_access` |
+| 同意页 | 需要（`/consent`） |
+
+客户端在代码里声明（`src/trusted-clients.ts`），通过 Better Auth oauth-provider 插件官方的 `clientDiscovery` 扩展解析，首次解析时由 Better Auth 自己的数据库 adapter 写入 `oauthClient` 表；`scripts/register-client.ts` 触发一次 authorize 请求即可完成登记并校验 D1 里的行。新增第一方客户端时在同一文件加一条记录即可。
+
+接入流程：
+
+```
+GET /api/auth/oauth2/authorize?response_type=code&client_id=pilothouse-macos
+  &redirect_uri=dev.pilothouse.passport:/callback&scope=openid offline_access
+  &state=...&nonce=...&code_challenge=...&code_challenge_method=S256
+→ 302 /sign-in（带签名的 oauth_query）
+→ 邮箱验证码登录 → /consent 同意
+→ dev.pilothouse.passport:/callback?code=...&state=...
+→ POST /api/auth/oauth2/token（code + code_verifier + client_id，无 secret）换 id_token + refresh_token
+→ POST /api/auth/oauth2/token grant_type=refresh_token 换新 id_token
+```
+
+发现文档：`https://passport.idoris.ai/.well-known/openid-configuration`；公钥：`https://passport.idoris.ai/api/auth/jwks`。
+
+## 目录结构
+
+```
+src/auth.ts               Better Auth 配置（jwt / oauthProvider / emailOTP 插件）
+src/index.ts              Worker 入口：/sign-in、/consent、well-known、/api/auth 转发
+src/pages.ts              登录页 / 同意页（中英双语、内联、CSP nonce）
+src/trusted-clients.ts    第一方客户端的代码声明（clientDiscovery 扩展）
+src/email/resend.ts       Resend HTTP API 发信（支持 RESEND_API_URL 本地截获）
+migrations/               Better Auth 官方迁移 API 生成的建表 SQL
+scripts/generate-migrations.ts   重新生成 migrations
+scripts/register-client.ts       登记/校验 pilothouse-macos 客户端
+scripts/run-tests.mjs            e2e 测试编排（wrangler dev + 本地 D1 + 邮件截获）
+scripts/check-deploy.mjs         deploy 前检查 database_id 不是占位
+test/e2e.test.ts                 端到端测试
+```

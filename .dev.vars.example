@@ -1,0 +1,13 @@
+# Copy to .dev.vars for local development (never commit .dev.vars).
+# Local override of BETTER_AUTH_URL so redirects stay on the dev server:
+# BETTER_AUTH_URL=http://127.0.0.1:8787
+
+# Secret used to sign sessions, signed OAuth queries and tokens (min 32 chars).
+BETTER_AUTH_SECRET=change-me-to-a-long-random-string
+
+# Resend API key for sending the sign-in OTP email.
+RESEND_API_KEY=re_xxxxxxxx
+
+# Local testing only: point this at a loopback mail-capture server
+# (e.g. http://127.0.0.1:9999/emails) to intercept outgoing mail.
+# RESEND_API_URL=http://127.0.0.1:9999/emails

@@ -1,0 +1,26 @@
+{
+  "name": "idoris-passport",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "test": "node scripts/run-tests.mjs",
+    "typecheck": "tsc --noEmit",
+    "deploy": "node scripts/check-deploy.mjs && wrangler deploy",
+    "db:migrate:local": "wrangler d1 migrations apply idoris-passport --local",
+    "db:generate": "node scripts/generate-migrations.ts",
+    "register:client": "node scripts/register-client.ts"
+  },
+  "packageManager": "pnpm@10.34.5",
+  "dependencies": {
+    "@better-auth/oauth-provider": "1.7.29",
+    "better-auth": "1.7.29"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.0.0",
+    "@types/node": "^24.0.0",
+    "kysely": "^0.29.9",
+    "typescript": "^5.9.3",
+    "wrangler": "^4.171.0"
+  }
+}

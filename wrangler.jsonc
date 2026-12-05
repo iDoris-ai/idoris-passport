@@ -1,0 +1,21 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "idoris-passport",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "account_id": "7bf23342f21baa5ebfc7bc7b74f5a1f2",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "idoris-passport",
+      // Placeholder until the real D1 database is created; `pnpm deploy`
+      // refuses to run while this is still all zeros.
+      "database_id": "00000000-0000-0000-0000-000000000000"
+    }
+  ],
+  "vars": {
+    "BETTER_AUTH_URL": "https://passport.idoris.ai",
+    "MAIL_FROM": "iDoris <no-reply@idoris.ai>",
+    "ENVIRONMENT": "production"
+  }
+}
