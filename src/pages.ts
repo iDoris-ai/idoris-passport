@@ -133,21 +133,23 @@ async function api(path, body) {
   }
   return response.json();
 }
-// Only two kinds of post-login targets are followed:
+// Only three kinds of post-login targets are followed:
 //  1. same-origin /consent or /sign-in pages of this service;
 //  2. a native app callback (e.g. dev.pilothouse.passport:/callback) that is
 //     exactly the redirect_uri of this signed authorization request (the query
-//     string may only carry what the server appends: code, state, iss).
+//     string may only carry what the server appends: code, state, iss);
+//  3. an http(s) web callback (e.g. https://town.aastar.io/auth/callback) that,
+//     once query and fragment are stripped, is exactly the redirect_uri of this
+//     signed authorization request (same rule as 2; the redirect_uri itself was
+//     already checked against the client's registered list by the server).
 // Any other http(s) URL — including protocol-relative ones — is refused.
 function safeRedirectTarget(target) {
   if (typeof target !== "string" || !target) return null;
   const url = new URL(target, window.location.origin);
-  if (url.protocol === "https:" || url.protocol === "http:") {
-    if (url.origin !== window.location.origin) return null;
-    if (url.pathname !== "/consent" && url.pathname !== "/sign-in") return null;
-    return url.href;
-  }
   if (/^(javascript|data|vbscript|blob|file):$/i.test(url.protocol)) return null;
+  if (url.protocol === "https:" || url.protocol === "http:") {
+    if (url.origin === window.location.origin && (url.pathname === "/consent" || url.pathname === "/sign-in")) return url.href;
+  }
   const expected = oauthQuery ? new URLSearchParams(oauthQuery).get("redirect_uri") : null;
   if (!expected) return null;
   return url.href.split(/[?#]/)[0] === expected ? url.href : null;

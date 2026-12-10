@@ -57,6 +57,8 @@ function writeDevVars(base, environment) {
     `RESEND_API_URL=${MAIL_URL}/emails`,
     `MAIL_FROM=iDoris <no-reply@idoris.ai>`,
     `ENVIRONMENT=${environment}`,
+    // Exercises the multi-value form: the production default plus a loopback http callback.
+    `COMMUNITY_TOWN_REDIRECT_URIS=https://town.aastar.io/auth/callback,http://127.0.0.1:5173/auth/callback`,
     "",
   ].join("\n"));
 }
@@ -74,7 +76,11 @@ function run(cmd, args, opts = {}) {
 const wranglerEnv = { ...process.env, CI: "1", BETTER_AUTH_TELEMETRY: "0" };
 
 async function startWrangler(port) {
-  const wrangler = spawn("pnpm", ["wrangler", "dev", "--ip", "127.0.0.1", "--port", String(port)], {
+  // wrangler.jsonc has a custom-domain route, and `wrangler dev` then rewrites
+  // the Host/Origin of every request to that domain, which Better Auth's
+  // origin check rejects (INVALID_ORIGIN) against the local BETTER_AUTH_URL.
+  // --local-upstream pins the upstream host to the local address instead.
+  const wrangler = spawn("pnpm", ["wrangler", "dev", "--ip", "127.0.0.1", "--port", String(port), "--local-upstream", `127.0.0.1:${port}`], {
     cwd: root, env: wranglerEnv, stdio: ["ignore", "pipe", "pipe"],
   });
   wrangler.stdout.on("data", (c) => process.stdout.write(`[wrangler:${port}] ${c}`));
