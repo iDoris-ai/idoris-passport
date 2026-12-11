@@ -23,7 +23,7 @@ iDoris 的统一登录服务（Passport）。纯 [Better Auth](https://www.bette
 | `RESEND_API_URL` | 仅本地测试：指向 loopback 收信服务 |
 | `ENVIRONMENT` | `local` 时放宽限流；生产保持 3 次/60 秒 |
 | `PILOTHOUSE_REDIRECT_URI` | Pilothouse 原生回调地址，默认 `dev.pilothouse.passport:/callback`；只接受「反向域名 scheme + `:/callback`」的无 host 格式（如本地预览构建用 `dev.pilothouse.preview:/callback`），非法值启动时报错 |
-| `COMMUNITY_TOWN_REDIRECT_URIS` | Community Town 网页回调，逗号分隔可多个，默认 `https://town.aastar.io/auth/callback`；每项必须是 `https://<host>/auth/callback`（仅 `127.0.0.1` / `localhost` 允许 `http:`，供本地开发），不得带用户名密码、query、hash，且须与规范化形式一致，非法值启动时报错 |
+| `COMMUNITY_TOWN_REDIRECT_URIS` | Community Town 网页回调，逗号分隔可多个，默认 `https://town.aastar.io/auth/callback`；每项必须是 `https://<host>/auth/callback`（仅 `127.0.0.1` / `localhost` 允许 `http:`，供本地开发），不得带用户名密码、query、hash（末尾单独的 `?`、`#` 也不行），且须与规范化形式一致，非法值启动时报错。回环 `http:` 回调只在 `ENVIRONMENT=local` 时可用，其他环境（含未设置）里配置了也会在授权时被拒 |
 
 ## 本地开发
 
@@ -100,7 +100,7 @@ Community Town 是第二个第一方公开客户端（`kind: web`，浏览器里
 | scope | `openid offline_access` |
 | 同意页 | 需要（`/consent`） |
 
-流程与 Pilothouse 相同，只是最后跳回 https 回调：`.../auth/callback?code=...&state=...`，网页再用 `code` + `code_verifier` + `client_id`（无 secret）向令牌端点 POST 换 id_token 与 refresh_token。id_token 的 `aud` 是 `community-town-web`，网页必须核对。
+流程与 Pilothouse 相同，只是最后跳回 https 回调：`.../auth/callback?code=...&state=...`。**由 Community Town 的服务端（它的 Worker）** 用 `code` + `code_verifier` + `client_id`（无 secret）向令牌端点 POST 换 id_token 与 refresh_token；令牌端点没有 CORS，浏览器里的脚本不能直接换（表单 POST 会用掉授权码却读不到回复）。id_token 的 `aud` 是 `community-town-web`，服务端必须核对。
 
 ## 第一方客户端表与两类客户端
 

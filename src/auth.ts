@@ -104,8 +104,9 @@ export function authOptions(env: Pick<Env, "BETTER_AUTH_URL" | "BETTER_AUTH_SECR
         consentPage: `${issuer}/consent`,
         allowDynamicClientRegistration: false,
         // Local development of web clients: http://127.0.0.1 / localhost callbacks.
-        // Never in production, where every web callback must be https.
-        allowInsecureRedirectUri: env.ENVIRONMENT === "production" ? () => false : isLoopbackHttpRedirect,
+        // Only when ENVIRONMENT is exactly "local" (like the rate-limit relaxation
+        // above): production, an unset or misspelled ENVIRONMENT all refuse it.
+        allowInsecureRedirectUri: env.ENVIRONMENT === "local" ? isLoopbackHttpRedirect : () => false,
         // Only the code-declared first-party clients may exist: every
         // session-authenticated client mutation (create / update / delete /
         // rotate / list / read) is denied through the official privileges hook.
