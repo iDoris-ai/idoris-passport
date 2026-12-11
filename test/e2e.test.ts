@@ -570,11 +570,28 @@ test("web callback config: bad entries fail at startup, good ones pass", async (
     "https://town.aastar.io/auth/callback?x=1", "http://town.aastar.io/auth/callback",
     "https://town.aastar.io/other", "https://u:p@town.aastar.io/auth/callback", "HTTPS://town.aastar.io/auth/callback",
   ]) {
-    assert.throws(() => resolveCommunityTownRedirectUris(bad), undefined, `${bad} must be refused`);
+    assert.throws(() => resolveCommunityTownRedirectUris(bad), /COMMUNITY_TOWN_REDIRECT_URIS/, `${bad} must be refused`);
   }
   assert.deepEqual(
     resolveCommunityTownRedirectUris("https://town.aastar.io/auth/callback,http://127.0.0.1:5173/auth/callback"),
     ["https://town.aastar.io/auth/callback", "http://127.0.0.1:5173/auth/callback"],
   );
   assert.deepEqual(resolveCommunityTownRedirectUris(undefined), ["https://town.aastar.io/auth/callback"]);
+});
+
+test("loopback http callbacks are allowed only when ENVIRONMENT is exactly local", async () => {
+  const { authOptions } = await import("../src/auth.ts");
+  const loopback = new URL("http://127.0.0.1:5173/auth/callback");
+  const allowed = (ENVIRONMENT: string | undefined) => {
+    const opts = authOptions({
+      BETTER_AUTH_URL: "http://127.0.0.1:1", BETTER_AUTH_SECRET: "x".repeat(32), MAIL_FROM: "t@example.com", RESEND_API_KEY: "k",
+      ENVIRONMENT: ENVIRONMENT as string,
+    } as Parameters<typeof authOptions>[0]);
+    const provider = (opts.plugins ?? []).find((p) => p.id === "oauth-provider") as { options?: { allowInsecureRedirectUri?: (u: URL) => boolean } } | undefined;
+    const fn = provider?.options?.allowInsecureRedirectUri;
+    assert.equal(typeof fn, "function", "oauth-provider must expose allowInsecureRedirectUri");
+    return fn!(loopback);
+  };
+  assert.equal(allowed("local"), true);
+  for (const env of ["production", "staging", "", undefined, "Local"]) assert.equal(allowed(env), false, `ENVIRONMENT=${env} must refuse loopback`);
 });
