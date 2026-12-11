@@ -8,8 +8,8 @@ iDoris 的统一登录服务（Passport）。纯 [Better Auth](https://www.bette
 
 - 邮箱验证码登录：6 位数字码，10 分钟有效，5 次尝试机会，验证码以哈希形式存库，通过 Resend HTTP API 发送。
 - OIDC Provider：`authorization_code` + `refresh_token` 授权码流程，强制 PKCE S256，id_token 用 EdDSA（Ed25519）签名，公钥通过 `/api/auth/jwks` 发布，发现文档在 `/.well-known/openid-configuration`。
-- 登录页 `/sign-in`、同意页 `/consent`：中英双语，无外部资源。同意后跳回授权请求里签名过的 redirect_uri；原生 App 的自定义 scheme（如 `dev.pilothouse.passport:/callback`）只有与本次授权请求的 redirect_uri 完全一致才会跳转；http(s) 跳转只允许本源站的 `/consent`、`/sign-in`；`javascript:` / `data:` / `blob:` / `file:` 一律拒绝。页面带 CSP（含 `frame-ancestors 'none'`）和 `X-Frame-Options: DENY`。
-- 第一方客户端登记：Pilothouse macOS 客户端以代码声明方式登记（见下），会话用户无法通过 `/oauth2/create-client` 等接口登记、修改、删除、轮换或列出任何 OAuth 客户端（官方 `clientPrivileges` 全部拒绝）；provider 只提供 `openid`、`offline_access` 两个 scope，申请 `email` / `profile` 会在 authorize 端点以 `invalid_scope` 拒绝。
+- 登录页 `/sign-in`、同意页 `/consent`：中英双语，无外部资源。同意后跳回授权请求里签名过的 redirect_uri；跳转目标只有三类：本源站的 `/consent`、`/sign-in`；原生 App 的自定义 scheme 回调（如 `dev.pilothouse.passport:/callback`）；网页回调（如 `https://town.aastar.io/auth/callback`）。后两类去掉 query / hash 后必须与本次已签名授权请求的 redirect_uri 完全一致才会跳转，其余 http(s) 地址一律拒绝；`javascript:` / `data:` / `blob:` / `file:` 一律拒绝。页面带 CSP（含 `frame-ancestors 'none'`）和 `X-Frame-Options: DENY`。
+- 第一方客户端登记：Pilothouse macOS（native）与 Community Town 网页（web）两个客户端以代码声明的客户端表登记（见下），会话用户无法通过 `/oauth2/create-client` 等接口登记、修改、删除、轮换或列出任何 OAuth 客户端（官方 `clientPrivileges` 全部拒绝）；provider 只提供 `openid`、`offline_access` 两个 scope，申请 `email` / `profile` 会在 authorize 端点以 `invalid_scope` 拒绝。
 - 发信失败会让发码接口返回错误，不会回成功；日志只输出 warn 及以上，不记录验证码、令牌、cookie。
 
 ## 配置项
@@ -23,6 +23,7 @@ iDoris 的统一登录服务（Passport）。纯 [Better Auth](https://www.bette
 | `RESEND_API_URL` | 仅本地测试：指向 loopback 收信服务 |
 | `ENVIRONMENT` | `local` 时放宽限流；生产保持 3 次/60 秒 |
 | `PILOTHOUSE_REDIRECT_URI` | Pilothouse 原生回调地址，默认 `dev.pilothouse.passport:/callback`；只接受「反向域名 scheme + `:/callback`」的无 host 格式（如本地预览构建用 `dev.pilothouse.preview:/callback`），非法值启动时报错 |
+| `COMMUNITY_TOWN_REDIRECT_URIS` | Community Town 网页回调，逗号分隔可多个，默认 `https://town.aastar.io/auth/callback`；每项必须是 `https://<host>/auth/callback`（仅 `127.0.0.1` / `localhost` 允许 `http:`，供本地开发），不得带用户名密码、query、hash，且须与规范化形式一致，非法值启动时报错 |
 
 ## 本地开发
 
@@ -83,6 +84,35 @@ GET /api/auth/oauth2/authorize?response_type=code&client_id=pilothouse-macos
 
 发现文档：`https://passport.idoris.ai/.well-known/openid-configuration`；公钥：`https://passport.idoris.ai/api/auth/jwks`。
 
+## Community Town（网页）怎么接入
+
+Community Town 是第二个第一方公开客户端（`kind: web`，浏览器里的网页应用，无法保密 secret，所以靠 PKCE）：
+
+| 参数 | 值 |
+| --- | --- |
+| client_id | `community-town-web` |
+| redirect_uri | `https://town.aastar.io/auth/callback`（可用 `COMMUNITY_TOWN_REDIRECT_URIS` 配多个；本地开发可加 `http://127.0.0.1:<端口>/auth/callback`） |
+| 授权端点 | `https://passport.idoris.ai/api/auth/oauth2/authorize` |
+| 令牌端点 | `https://passport.idoris.ai/api/auth/oauth2/token` |
+| token_endpoint_auth_method | `none`（无 secret） |
+| PKCE | 强制 S256 |
+| grant types | `authorization_code`、`refresh_token` |
+| scope | `openid offline_access` |
+| 同意页 | 需要（`/consent`） |
+
+流程与 Pilothouse 相同，只是最后跳回 https 回调：`.../auth/callback?code=...&state=...`，网页再用 `code` + `code_verifier` + `client_id`（无 secret）向令牌端点 POST 换 id_token 与 refresh_token。id_token 的 `aud` 是 `community-town-web`，网页必须核对。
+
+## 第一方客户端表与两类客户端
+
+所有第一方客户端登记在 `src/trusted-clients.ts` 的 `FIRST_PARTY_CLIENTS` 表里，每行声明 `clientId`、`name`、`kind`（`native` 或 `web`）和读取各自环境变量的回调地址函数。新增客户端只需加一行。两类都是公开客户端、强制 PKCE S256、需要同意页；`applicationType` 按 `kind` 设置。
+
+| kind | 回调规则 | 例子 |
+| --- | --- | --- |
+| `native` | 反向域名 scheme + `:/callback`，无 host、无 query / hash / 凭据 | `dev.pilothouse.passport:/callback` |
+| `web` | `https://<host>/auth/callback`；仅 `127.0.0.1` / `localhost` 允许 `http:`（本地开发）；无 query / hash / 凭据；须与规范化形式一致 | `https://town.aastar.io/auth/callback` |
+
+回调只属于登记它的客户端：用 pilothouse 的 client_id 配 web 回调（或反过来）会在 authorize 阶段被拒。
+
 ## 安全说明
 
 - **客户端登记完全关闭**：动态注册（`POST /oauth2/register`）关闭，且官方 `clientPrivileges` 对 create/update/delete/rotate/list/read 全部拒绝——任何已登录会话都无法登记自己的 OAuth 客户端。唯一存在的客户端是代码声明的第一方客户端（`clientDiscovery` 扩展，存量行以代码定义为准）。
@@ -101,7 +131,7 @@ src/trusted-clients.ts    第一方客户端的代码声明（clientDiscovery �
 src/email/resend.ts       Resend HTTP API 发信（支持 RESEND_API_URL 本地截获）
 migrations/               Better Auth 官方迁移 API 生成的建表 SQL
 scripts/generate-migrations.ts   重新生成 migrations
-scripts/register-client.ts       登记/校验 pilothouse-macos 客户端
+scripts/register-client.ts       登记/校验 pilothouse-macos 与 community-town-web 客户端
 scripts/run-tests.mjs            e2e 测试编排（wrangler dev + 本地 D1 + 邮件截获）
 scripts/check-deploy.mjs         deploy 前检查 database_id 不是占位
 test/e2e.test.ts                 端到端测试

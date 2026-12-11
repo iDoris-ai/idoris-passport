@@ -414,3 +414,151 @@ test("a signed-in session cannot create, list, update or delete OAuth clients", 
   const location = await authorizeLocation(authorizeUrl(pkce().challenge, { state: "s" }));
   assert.ok(location.includes("/sign-in?"), "pilothouse-macos must still resolve");
 });
+
+// --- Community Town (web client) --------------------------------------------
+const CT_CLIENT_ID = "community-town-web";
+const CT_REDIRECT_HTTPS = "https://town.aastar.io/auth/callback";
+const CT_REDIRECT_LOOPBACK = "http://127.0.0.1:5173/auth/callback";
+
+function ctAuthorizeUrl(redirectUri: string, challenge = pkce().challenge, extra: Record<string, string> = {}): string {
+  return authorizeUrl(challenge, { client_id: CT_CLIENT_ID, redirect_uri: redirectUri, ...extra });
+}
+
+test("community-town-web is registered; authorize redirects to /sign-in", async () => {
+  for (const redirectUri of [CT_REDIRECT_HTTPS, CT_REDIRECT_LOOPBACK]) {
+    const location = await authorizeLocation(ctAuthorizeUrl(redirectUri, undefined, { state: "s", nonce: "n" }));
+    assert.ok(location.includes("/sign-in?"), `expected /sign-in redirect for ${redirectUri}, got ${location}`);
+    const params = new URL(location, BASE).searchParams;
+    assert.equal(params.get("client_id"), CT_CLIENT_ID);
+    assert.ok(params.get("sig"), "oauth query must be signed");
+  }
+});
+
+test("community-town-web full flow: OTP sign-in, consent, https callback, PKCE token exchange", async () => {
+  const jwk = await jwksEd25519Key();
+  const email = freshEmail();
+  const { verifier, challenge } = pkce();
+  const state = b64url(randomBytes(16));
+  const nonce = b64url(randomBytes(16));
+
+  const location = await authorizeLocation(ctAuthorizeUrl(CT_REDIRECT_HTTPS, challenge, { state, nonce }));
+  assert.ok(location.includes("/sign-in"), `expected sign-in redirect, got ${location}`);
+  const oauthQuery = new URL(location, BASE).search.slice(1);
+  // The sign-in page only follows a web callback equal to this signed redirect_uri.
+  assert.equal(new URLSearchParams(oauthQuery).get("redirect_uri"), CT_REDIRECT_HTTPS);
+
+  const session = await signInWithQuery(email, oauthQuery);
+  assert.ok(session.url.includes("/consent"), `first authorization must show consent, got ${session.url}`);
+  const consentQuery = new URL(session.url, BASE).search.slice(1);
+  const consent = await post("/oauth2/consent", { accept: true, oauth_query: consentQuery }, session.jar);
+  assert.equal(consent.status, 200, `consent failed: ${JSON.stringify(consent.json)}`);
+  assert.equal(consent.json?.redirect, true);
+
+  // Only the Location is asserted; the https callback is never requested.
+  const callbackUrl = consent.json.url as string;
+  assert.ok(callbackUrl.startsWith(`${CT_REDIRECT_HTTPS}?`), `expected https callback, got ${callbackUrl}`);
+  const callback = new URL(callbackUrl);
+  assert.equal(callback.searchParams.get("state"), state);
+  const code = callback.searchParams.get("code");
+  assert.ok(code, "callback must carry a code");
+
+  const result = await postForm("/oauth2/token", {
+    grant_type: "authorization_code", client_id: CT_CLIENT_ID, code, code_verifier: verifier, redirect_uri: CT_REDIRECT_HTTPS,
+  });
+  assert.equal(result.status, 200, `token exchange failed: ${JSON.stringify(result.json)}`);
+  assert.ok(result.json.refresh_token, "refresh_token present (offline_access)");
+  const payload = assertValidIdToken(result.json.id_token, { aud: CT_CLIENT_ID }, jwk);
+  assert.equal(payload.aud, CT_CLIENT_ID);
+
+  // A code issued for one registered callback cannot be redeemed with another.
+  const second = await loginCt(email, CT_REDIRECT_HTTPS);
+  const wrongRedirect = await postForm("/oauth2/token", {
+    grant_type: "authorization_code", client_id: CT_CLIENT_ID, code: second.code, code_verifier: second.verifier, redirect_uri: CT_REDIRECT_LOOPBACK,
+  });
+  assert.equal(wrongRedirect.status, 400, `redirect_uri mismatch must be rejected: ${JSON.stringify(wrongRedirect.json)}`);
+});
+
+/** Second authorization for an already-consented account (no consent page). */
+async function loginCt(email: string, redirectUri: string) {
+  const { verifier, challenge } = pkce();
+  const location = await authorizeLocation(ctAuthorizeUrl(redirectUri, challenge, { state: "s2" }));
+  const oauthQuery = new URL(location, BASE).search.slice(1);
+  const session = await signInWithQuery(email, oauthQuery);
+  assert.ok(session.url.startsWith(`${redirectUri}?`), `expected callback, got ${session.url}`);
+  return { code: new URL(session.url).searchParams.get("code")!, verifier };
+}
+
+test("community-town-web rejects unregistered redirect_uris at authorize", async () => {
+  const bad = [
+    "https://evil.example/auth/callback",
+    "https://town.aastar.io/other",
+    "https://town.aastar.io/auth/callback?x=1",
+    "https://town.aastar.io/auth/callback/",
+    "http://town.aastar.io/auth/callback",
+    "http://127.0.0.1:5174/auth/callback",
+  ];
+  for (const redirectUri of bad) {
+    const res = await fetch(ctAuthorizeUrl(redirectUri), { redirect: "manual" });
+    const location = res.headers.get("location") ?? "";
+    const body = res.status === 200 ? JSON.stringify(await res.json().catch(() => null)) : "";
+    assert.ok(
+      !location.includes("/sign-in") && !body.includes("/sign-in"),
+      `${redirectUri} must not reach the sign-in page (status ${res.status}, location ${location}, body ${body})`,
+    );
+  }
+});
+
+test("community-town-web cannot use the pilothouse callback, nor pilothouse the web callback", async () => {
+  for (const url of [
+    ctAuthorizeUrl(REDIRECT_URI),
+    authorizeUrl(pkce().challenge, { redirect_uri: CT_REDIRECT_HTTPS }),
+  ]) {
+    const res = await fetch(url, { redirect: "manual" });
+    const location = res.headers.get("location") ?? "";
+    const body = res.status === 200 ? JSON.stringify(await res.json().catch(() => null)) : "";
+    assert.ok(!location.includes("/sign-in") && !body.includes("/sign-in"), `cross-client redirect_uri must be refused (${res.status} ${location} ${body})`);
+  }
+});
+
+test("sign-in page safeRedirectTarget: three target kinds, nothing else", async () => {
+  const location = await authorizeLocation(ctAuthorizeUrl(CT_REDIRECT_HTTPS, undefined, { state: "s" }));
+  const res = await fetch(new URL(location, BASE));
+  assert.equal(res.status, 200);
+  const html = await res.text();
+  const start = html.indexOf("function safeRedirectTarget");
+  const end = html.indexOf("function followRedirect");
+  assert.ok(start > 0 && end > start, "safeRedirectTarget must be present in the page script");
+  const source = html.slice(start, end);
+
+  const make = (redirectUri: string) =>
+    new Function("window", "oauthQuery", `${source}; return safeRedirectTarget;`)(
+      { location: { origin: BASE } },
+      new URLSearchParams({ redirect_uri: redirectUri }).toString(),
+    ) as (target: unknown) => string | null;
+
+  const web = make(CT_REDIRECT_HTTPS);
+  // Allowed: same-origin pages, the signed web callback with the server's params.
+  assert.equal(web(`${BASE}/consent?a=1`), `${BASE}/consent?a=1`);
+  assert.equal(web(`${BASE}/sign-in`), `${BASE}/sign-in`);
+  assert.equal(web(`${CT_REDIRECT_HTTPS}?code=c&state=s&iss=i`), `${CT_REDIRECT_HTTPS}?code=c&state=s&iss=i`);
+  // Refused: other hosts/paths/schemes, even if they merely look similar.
+  for (const target of [
+    "https://evil.example/auth/callback?code=c",
+    "https://town.aastar.io/auth/callback/x?code=c",
+    "https://town.aastar.io.evil.example/auth/callback",
+    "http://town.aastar.io/auth/callback?code=c",
+    "//evil.example/auth/callback",
+    `${BASE}/other`,
+    "javascript:alert(1)",
+    "data:text/html,x",
+    "dev.pilothouse.passport:/callback?code=c",
+    "",
+    null,
+  ]) {
+    assert.equal(web(target), null, `must refuse ${String(target)}`);
+  }
+  // The native callback still works when it is the signed redirect_uri.
+  const native = make(REDIRECT_URI);
+  assert.equal(native(`${REDIRECT_URI}?code=c&state=s`), `${REDIRECT_URI}?code=c&state=s`);
+  assert.equal(native(CT_REDIRECT_HTTPS), null);
+});

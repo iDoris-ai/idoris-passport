@@ -3,7 +3,7 @@ import { APIError, createAuthMiddleware } from "better-auth/api";
 import { emailOTP, jwt } from "better-auth/plugins";
 import { oauthProvider } from "@better-auth/oauth-provider";
 import { sendResendEmail } from "./email/resend.ts";
-import { createFirstPartyClientDiscovery, resolvePilothouseRedirectUri } from "./trusted-clients.ts";
+import { createFirstPartyClientDiscovery, isLoopbackHttpRedirect, resolveFirstPartyClients } from "./trusted-clients.ts";
 
 export const AUTH_PATH = "/api/auth";
 export const SEND_OTP_PATH = "/email-otp/send-verification-otp";
@@ -20,6 +20,8 @@ export interface Env {
   RESEND_API_URL?: string;
   /** Native-app callback of the Pilothouse client; defaults to dev.pilothouse.passport:/callback. */
   PILOTHOUSE_REDIRECT_URI?: string;
+  /** Comma-separated web callbacks of Community Town; defaults to https://town.aastar.io/auth/callback. */
+  COMMUNITY_TOWN_REDIRECT_URIS?: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
   GITHUB_CLIENT_ID?: string;
@@ -101,6 +103,9 @@ export function authOptions(env: Pick<Env, "BETTER_AUTH_URL" | "BETTER_AUTH_SECR
         loginPage: `${issuer}/sign-in`,
         consentPage: `${issuer}/consent`,
         allowDynamicClientRegistration: false,
+        // Local development of web clients: http://127.0.0.1 / localhost callbacks.
+        // Never in production, where every web callback must be https.
+        allowInsecureRedirectUri: env.ENVIRONMENT === "production" ? () => false : isLoopbackHttpRedirect,
         // Only the code-declared first-party clients may exist: every
         // session-authenticated client mutation (create / update / delete /
         // rotate / list / read) is denied through the official privileges hook.
@@ -108,7 +113,7 @@ export function authOptions(env: Pick<Env, "BETTER_AUTH_URL" | "BETTER_AUTH_SECR
         // The provider never grants identity claims beyond openid, nor any
         // scope beyond offline access.
         scopes: ["openid", "offline_access"],
-        extensions: [{ clientDiscovery: createFirstPartyClientDiscovery(resolvePilothouseRedirectUri(env.PILOTHOUSE_REDIRECT_URI)) }],
+        extensions: [{ clientDiscovery: createFirstPartyClientDiscovery(resolveFirstPartyClients(env)) }],
       }),
       emailOTP({
         otpLength: 6,
