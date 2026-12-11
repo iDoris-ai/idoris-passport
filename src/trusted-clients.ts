@@ -83,7 +83,8 @@ export function resolveWebRedirectUris(raw: string | undefined, fallback: string
     const loopback = url.hostname === "127.0.0.1" || url.hostname === "localhost";
     if (url.protocol !== "https:" && !(url.protocol === "http:" && loopback)) fail(item);
     if (url.pathname !== WEB_CALLBACK_PATH) fail(item);
-    if (url.username || url.password || url.search || url.hash) fail(item);
+    // includes(): a bare trailing "?" or "#" leaves search/hash empty but stays in href
+    if (url.username || url.password || url.search || url.hash || item.includes("?") || item.includes("#")) fail(item);
     if (url.href !== item) fail(item);
   }
   return [...new Set(list)];

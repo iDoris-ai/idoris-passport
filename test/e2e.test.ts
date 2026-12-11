@@ -562,3 +562,19 @@ test("sign-in page safeRedirectTarget: three target kinds, nothing else", async 
   assert.equal(native(`${REDIRECT_URI}?code=c&state=s`), `${REDIRECT_URI}?code=c&state=s`);
   assert.equal(native(CT_REDIRECT_HTTPS), null);
 });
+
+test("web callback config: bad entries fail at startup, good ones pass", async () => {
+  const { resolveCommunityTownRedirectUris } = await import("../src/trusted-clients.ts");
+  for (const bad of [
+    "https://town.aastar.io/auth/callback?", "https://town.aastar.io/auth/callback#",
+    "https://town.aastar.io/auth/callback?x=1", "http://town.aastar.io/auth/callback",
+    "https://town.aastar.io/other", "https://u:p@town.aastar.io/auth/callback", "HTTPS://town.aastar.io/auth/callback",
+  ]) {
+    assert.throws(() => resolveCommunityTownRedirectUris(bad), undefined, `${bad} must be refused`);
+  }
+  assert.deepEqual(
+    resolveCommunityTownRedirectUris("https://town.aastar.io/auth/callback,http://127.0.0.1:5173/auth/callback"),
+    ["https://town.aastar.io/auth/callback", "http://127.0.0.1:5173/auth/callback"],
+  );
+  assert.deepEqual(resolveCommunityTownRedirectUris(undefined), ["https://town.aastar.io/auth/callback"]);
+});
