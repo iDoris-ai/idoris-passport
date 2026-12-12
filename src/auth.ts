@@ -2,6 +2,7 @@ import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { emailOTP, jwt } from "better-auth/plugins";
 import { oauthProvider } from "@better-auth/oauth-provider";
+import { airAccount, airAccountWalletClaims, WALLET_SCOPE } from "@aastar/better-auth-airaccount";
 import { sendResendEmail } from "./email/resend.ts";
 import { createFirstPartyClientDiscovery, isLoopbackHttpRedirect, resolveFirstPartyClients } from "./trusted-clients.ts";
 
@@ -26,6 +27,43 @@ export interface Env {
   GOOGLE_CLIENT_SECRET?: string;
   GITHUB_CLIENT_ID?: string;
   GITHUB_CLIENT_SECRET?: string;
+  /** AirAccount passkey sign-in is enabled only when this is exactly "on". */
+  AIRACCOUNT?: string;
+  /** WebAuthn rpId for AirAccount; defaults to aastar.io (localhost for local tests only). */
+  AIRACCOUNT_RP_ID?: string;
+  /** KMS base URL; defaults to https://kms.aastar.io. */
+  AIRACCOUNT_KMS_URL?: string;
+  /** Optional x-api-key sent to the KMS. */
+  AIRACCOUNT_KMS_API_KEY?: string;
+  /** Comma-separated web callbacks of the airaccount-demo-web client; only read when AIRACCOUNT=on. */
+  AIRACCOUNT_DEMO_REDIRECT_URIS?: string;
+}
+
+/** AirAccount (passkey) sign-in is enabled only when AIRACCOUNT is exactly "on". */
+export function airAccountEnabled(env: Pick<Env, "AIRACCOUNT">): boolean {
+  return env.AIRACCOUNT === "on";
+}
+
+function airAccountOptions(env: Partial<Env>, issuer: string) {
+  const rpId = env.AIRACCOUNT_RP_ID ?? "aastar.io";
+  const origin = new URL(issuer);
+  const endpoint = env.AIRACCOUNT_KMS_URL ?? "https://kms.aastar.io";
+  if (env.ENVIRONMENT !== "local") {
+    if (rpId !== "aastar.io") throw new Error("AIRACCOUNT_RP_ID must be aastar.io outside local development");
+    if (origin.protocol !== "https:" || !origin.hostname.endsWith(`.${rpId}`) || origin.hostname.split(".").includes("")) {
+      throw new Error("BETTER_AUTH_URL must use HTTPS on a subdomain of aastar.io");
+    }
+    const kms = new URL(endpoint);
+    // URL.search and URL.hash are empty for bare trailing '?' and '#'.
+    if (kms.protocol !== "https:" || kms.username || kms.password || endpoint.includes("?") || endpoint.includes("#")) {
+      throw new Error("AIRACCOUNT_KMS_URL must use HTTPS without credentials, query or fragment");
+    }
+  }
+  return {
+    rpId,
+    origins: [origin.origin],
+    kms: { endpoint, ...(env.AIRACCOUNT_KMS_API_KEY ? { apiKey: env.AIRACCOUNT_KMS_API_KEY } : {}) },
+  };
 }
 
 export function normalizeEmail(value: unknown): string | null {
@@ -55,8 +93,18 @@ export function socialProviders(env: Env) {
  * {@link createAuth}; the migration generator calls this without one so the
  * plan compiles as a fresh SQLite/D1 schema.
  */
-export function authOptions(env: Pick<Env, "BETTER_AUTH_URL" | "BETTER_AUTH_SECRET" | "MAIL_FROM" | "RESEND_API_KEY" | "RESEND_API_URL"> & Partial<Env>): BetterAuthOptions {
+export function authOptions(
+  env: Pick<Env, "BETTER_AUTH_URL" | "BETTER_AUTH_SECRET" | "MAIL_FROM" | "RESEND_API_KEY" | "RESEND_API_URL"> & Partial<Env>,
+  // Lets the wallet-claims helper reach the auth instance that owns the
+  // request's adapter. Only createAuth supplies it (the migration generator
+  // and unit tests never issue tokens, so they pass nothing).
+  getAuth?: Parameters<typeof airAccountWalletClaims>[0],
+): BetterAuthOptions {
   const issuer = env.BETTER_AUTH_URL.replace(/\/+$/, "");
+  const airaccount = airAccountEnabled(env);
+  // With the switch off the plugin is not registered and "wallet" stays an
+  // unknown scope, so authorize keeps rejecting it with invalid_scope.
+  const scopes = airaccount ? ["openid", "offline_access", WALLET_SCOPE] : ["openid", "offline_access"];
   return {
     secret: env.BETTER_AUTH_SECRET,
     baseURL: issuer,
@@ -99,6 +147,7 @@ export function authOptions(env: Pick<Env, "BETTER_AUTH_URL" | "BETTER_AUTH_SECR
         // the OIDC discovery document and every id_token carry.
         jwt: { issuer },
       }),
+      ...(airaccount ? [airAccount(airAccountOptions(env, issuer))] : []),
       oauthProvider({
         loginPage: `${issuer}/sign-in`,
         consentPage: `${issuer}/consent`,
@@ -111,9 +160,17 @@ export function authOptions(env: Pick<Env, "BETTER_AUTH_URL" | "BETTER_AUTH_SECR
         // session-authenticated client mutation (create / update / delete /
         // rotate / list / read) is denied through the official privileges hook.
         clientPrivileges: () => false,
-        // The provider never grants identity claims beyond openid, nor any
-        // scope beyond offline access.
-        scopes: ["openid", "offline_access"],
+        // The provider never grants identity claims beyond openid; the only
+        // extra scope is "wallet" (AirAccount on-chain address), gated by the
+        // AIRACCOUNT switch.
+        scopes,
+        // Wallet claims need the auth instance's adapter; without the switch
+        // (or without a getAuth, e.g. in the migration generator) no custom
+        // claims are attached at all.
+        ...(airaccount && getAuth ? {
+          customIdTokenClaims: airAccountWalletClaims(getAuth),
+          customUserInfoClaims: airAccountWalletClaims(getAuth),
+        } : {}),
         extensions: [{ clientDiscovery: createFirstPartyClientDiscovery(resolveFirstPartyClients(env)) }],
       }),
       emailOTP({
@@ -164,8 +221,12 @@ export function createAuth(env: Env) {
   if (!env.BETTER_AUTH_SECRET?.trim() || env.BETTER_AUTH_SECRET.trim().length < 32) {
     throw new Error("BETTER_AUTH_SECRET is required and must be at least 32 characters of random data");
   }
-  const options = authOptions(env);
-  return betterAuth({
+  // The wallet-claims helper resolves the auth instance lazily through this
+  // closure, so each request's claims use that request's own instance (and
+  // adapter) instead of a shared module-level one.
+  let auth: ReturnType<typeof betterAuth>;
+  const options = authOptions(env, () => auth);
+  auth = betterAuth({
     ...options,
     database: env.DB,
     advanced: {
@@ -177,4 +238,5 @@ export function createAuth(env: Env) {
       // inline keeps mail failures visible to the caller.
     },
   } as BetterAuthOptions);
+  return auth;
 }

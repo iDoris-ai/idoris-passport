@@ -389,6 +389,40 @@ test("email and profile scopes are rejected at the authorize endpoint", async ()
   assert.ok(location.includes("error=invalid_scope"), `expected invalid_scope, got ${location}`);
 });
 
+test("with AIRACCOUNT off (this phase), AirAccount surfaces are absent and wallet scope is rejected", async () => {
+  // The /airaccount page does not exist.
+  const page = await fetch(`${BASE}/airaccount`);
+  assert.equal(page.status, 404, `/airaccount must 404 while AIRACCOUNT is off, got ${page.status}`);
+  // Check the serialized translations and scripts as well as the visible UI.
+  for (const language of ["zh", "en"]) {
+    for (const path of ["/sign-in", "/consent"]) {
+      const response = await fetch(BASE + path, { headers: { "Accept-Language": language } });
+      assert.equal(response.status, 200);
+      assert.doesNotMatch(await response.text(), /airaccount|passkey/i);
+    }
+  }
+  // The plugin endpoints are not registered.
+  const options = await fetch(`${AUTH}/airaccount/sign-in/options`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json", Origin: BASE },
+    body: "{}",
+  });
+  assert.equal(options.status, 404, `airaccount endpoints must 404 while off, got ${options.status}`);
+  const status = await fetch(`${AUTH}/airaccount/status`, { headers: { Accept: "application/json", Origin: BASE } });
+  assert.equal(status.status, 404, `airaccount/status must 404 while off, got ${status.status}`);
+  // The wallet scope is unknown and rejected with invalid_scope.
+  const location = await authorizeLocation(authorizeUrl(pkce().challenge, { scope: "openid wallet" }));
+  assert.ok(!location.includes("/sign-in"), `must not enter the sign-in page, got ${location}`);
+  assert.ok(location.includes("error=invalid_scope"), `expected invalid_scope for wallet, got ${location}`);
+  // Keep scope, callback and PKCE valid so only client resolution can fail.
+  const demoLocation = await authorizeLocation(authorizeUrl(pkce().challenge, {
+    client_id: "airaccount-demo-web",
+    redirect_uri: "https://demo.aastar.io/api/auth/callback/airaccount",
+    scope: "openid",
+  }));
+  assert.equal(new URL(demoLocation, BASE).searchParams.get("error"), "invalid_client");
+});
+
 test("a signed-in session cannot create, list, update or delete OAuth clients", async () => {
   const jar = await signIn(freshEmail());
 
@@ -594,4 +628,26 @@ test("loopback http callbacks are allowed only when ENVIRONMENT is exactly local
   };
   assert.equal(allowed("local"), true);
   for (const env of ["production", "staging", "", undefined, "Local"]) assert.equal(allowed(env), false, `ENVIRONMENT=${env} must refuse loopback`);
+});
+
+test("AirAccount enforces RP, origin and KMS settings outside explicit local development", async () => {
+  const { authOptions } = await import("../src/auth.ts");
+  const base = {
+    AIRACCOUNT: "on", BETTER_AUTH_URL: "https://login.eu.aastar.io",
+    BETTER_AUTH_SECRET: "x".repeat(32), MAIL_FROM: "t@example.com",
+  };
+  const local = { ...base, AIRACCOUNT_RP_ID: "localhost", BETTER_AUTH_URL: "http://localhost:8789", AIRACCOUNT_KMS_URL: "http://localhost:9998" };
+  assert.doesNotThrow(() => authOptions({ ...local, ENVIRONMENT: "local" }));
+  assert.doesNotThrow(() => authOptions({ ...local, AIRACCOUNT: "off" }));
+  for (const ENVIRONMENT of ["production", "staging", undefined]) {
+    const env = { ...base, ENVIRONMENT };
+    assert.doesNotThrow(() => authOptions({ ...env, AIRACCOUNT_KMS_URL: "https://kms.example.org/v1" }));
+    assert.throws(() => authOptions({ ...env, AIRACCOUNT_RP_ID: "eu.aastar.io" }), /AIRACCOUNT_RP_ID/);
+    for (const BETTER_AUTH_URL of ["http://login.aastar.io", "https://aastar.io", "https://notaastar.io", "https://aastar.io.example.org"]) {
+      assert.throws(() => authOptions({ ...env, BETTER_AUTH_URL }), /BETTER_AUTH_URL/);
+    }
+    for (const AIRACCOUNT_KMS_URL of ["http://localhost", "https://u:p@kms.example.org", "https://kms.example.org/?x=1", "https://kms.example.org/#x", "https://kms.example.org?", "https://kms.example.org#"]) {
+      assert.throws(() => authOptions({ ...env, AIRACCOUNT_KMS_URL }), /AIRACCOUNT_KMS_URL/);
+    }
+  }
 });
