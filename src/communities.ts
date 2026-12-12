@@ -71,6 +71,9 @@ export async function communities(request: Request, env: Env, auth: Auth): Promi
   const admins = [...new Set((env.ADMIN_EMAILS ?? "").split(",").map(normalizeEmail).filter((v) => v !== null))];
   const session = await auth.api.getSession({ headers: request.headers });
   const user = session?.user;
+  if (!user && request.method === "GET" && pathname === ADMIN_PATH) {
+    return new Response(null, { status: 302, headers: { location: "/sign-in?next=" + ADMIN_PATH } });
+  }
   if (!applying && !withdraw && (!user?.emailVerified || !admins.includes(user.email.toLowerCase()))) return notFound();
 
   const language = languageOf(request);
@@ -84,7 +87,7 @@ export async function communities(request: Request, env: Env, auth: Auth): Promi
         "SELECT * FROM (" + mine + "IN ('pending', 'provisioning') ORDER BY a.createdAt DESC, a.id LIMIT 3) " +
         "UNION ALL SELECT * FROM (" + mine + "NOT IN ('pending', 'provisioning') ORDER BY a.createdAt DESC, a.id LIMIT 20)",
       ).bind(user.id).all<Application & { disabled: number | null }>()).results : [];
-      return applyPage(language, brand, user, rows);
+      return applyPage(language, brand, user, rows, searchParams.get("submitted") === "1");
     }
     if (pathname !== ADMIN_PATH) return notFound();
     const q = searchParams.get("q")?.trim() ?? "";
