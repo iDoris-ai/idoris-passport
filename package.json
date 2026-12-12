@@ -4,20 +4,24 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
-    "test": "node scripts/run-tests.mjs",
+    "test": "node --test test/check-deploy.test.mjs && node scripts/run-tests.mjs",
     "typecheck": "tsc --noEmit",
-    "deploy": "node scripts/check-deploy.mjs && wrangler deploy",
+    "deploy": "node scripts/check-deploy.mjs --env \"\" && wrangler deploy --env \"\"",
+    "deploy:aastar": "node scripts/check-deploy.mjs --env aastar && wrangler deploy --env aastar",
     "db:migrate:local": "wrangler d1 migrations apply idoris-passport --local",
     "db:generate": "node scripts/generate-migrations.ts",
     "register:client": "node scripts/register-client.ts"
   },
   "packageManager": "pnpm@10.34.5",
   "dependencies": {
+    "@aastar/better-auth-airaccount": "0.1.0-alpha.0",
+    "@better-auth/core": "1.7.29",
     "@better-auth/oauth-provider": "1.7.29",
     "better-auth": "1.7.29"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.0.0",
+    "@simplewebauthn/server": "13.3.3",
     "@types/node": "^24.0.0",
     "kysely": "^0.29.9",
     "typescript": "^5.9.3",

@@ -1,28 +1,62 @@
-// Guards `pnpm deploy`: refuses to run while wrangler.jsonc still carries the
-// placeholder D1 database_id, while BETTER_AUTH_SECRET is missing or too short
-// in every local source (the worker itself also refuses secrets under 32
-// characters at startup; remote secrets cannot be read from here).
+// Preflight only. Wrangler selects the top-level config with an explicit --env "".
 import { readFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 
+function fail(message) {
+  console.error(`deploy: ${message}`);
+  process.exit(1);
+}
+
+const { values } = parseArgs({ options: { env: { type: "string", multiple: true } } });
+if (values.env?.length > 1) fail("pass --env only once.");
+const explicit = values.env?.[0];
+const inherited = process.env.CLOUDFLARE_ENV;
+if (inherited && explicit !== undefined && inherited !== explicit) {
+  fail("CLOUDFLARE_ENV conflicts with --env. Unset CLOUDFLARE_ENV for the top-level deployment.");
+}
+const envName = explicit ?? inherited ?? "";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const raw = readFileSync(join(root, "wrangler.jsonc"), "utf8");
 const jsonc = raw.replace(/^\s*\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "");
 const config = JSON.parse(jsonc);
-const id = config?.d1_databases?.[0]?.database_id ?? "";
 
-if (!id || id === "00000000-0000-0000-0000-000000000000" || /^0+$/.test(id.replace(/-/g, ""))) {
-  console.error("deploy: wrangler.jsonc still has the placeholder D1 database_id.");
-  console.error("Create the database first:  pnpm wrangler d1 create idoris-passport");
-  console.error("Then put the real UUID into d1_databases[0].database_id and re-run pnpm deploy.");
-  process.exit(1);
+const target = envName ? config.env?.[envName] : config;
+if (envName && !Object.hasOwn(config.env ?? {}, envName)) {
+  fail(`wrangler.jsonc has no env.${envName} block.`);
+}
+const label = envName ? `env.${envName}` : "wrangler.jsonc";
+
+function databaseId(block, name) {
+  const databases = block?.d1_databases?.filter((db) => db.binding === "DB") ?? [];
+  if (databases.length !== 1) fail(`${name} must have exactly one D1 binding named DB.`);
+  const id = databases[0].database_id;
+  if (typeof id !== "string" || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)
+      || id === "00000000-0000-0000-0000-000000000000") {
+    fail(`${name} DB database_id must be a valid non-zero UUID. Create the database and replace the placeholder.`);
+  }
+  return id.toLowerCase();
+}
+
+for (const [name, block] of [["", config], ...Object.entries(config.env ?? {})]) {
+  if (Object.hasOwn(block.vars ?? {}, "AIRACCOUNT_KMS_API_KEY")) {
+    fail(`AIRACCOUNT_KMS_API_KEY must be a Wrangler secret. Remove it from ${name ? `env.${name}` : "wrangler.jsonc"} vars.`);
+  }
+}
+
+const id = databaseId(target, label);
+if (envName === "aastar") {
+  if (id === databaseId(config, "wrangler.jsonc")) fail("env.aastar must use a different DB database_id from the top level.");
+  if (target.name !== "aastar-passport") fail("env.aastar.name must be aastar-passport.");
+  if (target.vars?.BETTER_AUTH_URL !== "https://passport.aastar.io") fail("env.aastar.vars.BETTER_AUTH_URL must be https://passport.aastar.io.");
+  if (target.vars?.AIRACCOUNT !== "on") fail("env.aastar.vars.AIRACCOUNT must be on.");
 }
 
 // BETTER_AUTH_SECRET must never live in plain vars; if a local source carries
 // it, it has to be at least 32 characters (the worker enforces the same).
-if (config?.vars?.BETTER_AUTH_SECRET !== undefined) {
-  console.error("deploy: BETTER_AUTH_SECRET must be set with `pnpm wrangler secret put BETTER_AUTH_SECRET`, not in wrangler.jsonc vars.");
+if (target?.vars?.BETTER_AUTH_SECRET !== undefined) {
+  console.error(`deploy: BETTER_AUTH_SECRET must be set with \`pnpm wrangler secret put BETTER_AUTH_SECRET${envName ? ` --env ${envName}` : ""}\`, not in ${label} vars.`);
   process.exit(1);
 }
 const devVarsPath = join(root, ".dev.vars");
@@ -37,4 +71,4 @@ if (localSecret && localSecret.trim().length < 32) {
   process.exit(1);
 }
 
-console.log(`deploy: database_id ${id} looks real, running wrangler deploy...`);
+console.log(`deploy: preflight passed for ${label}.`);

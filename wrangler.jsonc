@@ -17,5 +17,29 @@
     "BETTER_AUTH_URL": "https://passport.idoris.ai",
     "MAIL_FROM": "iDoris <no-reply@idoris.ai>",
     "ENVIRONMENT": "production"
+  },
+  // Second deployment of the same code: passport.aastar.io with AirAccount
+  // passkey sign-in enabled (AIRACCOUNT=on). The D1 database_id is a
+  // placeholder until the aastar-passport database is created; scripts/
+  // check-deploy.mjs refuses `pnpm deploy:aastar` while it is all zeros.
+  "env": {
+    "aastar": {
+      "name": "aastar-passport",
+      "routes": [{ "pattern": "passport.aastar.io", "custom_domain": true }],
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "aastar-passport",
+          "database_id": "00000000-0000-0000-0000-000000000000"
+        }
+      ],
+      "vars": {
+        "BETTER_AUTH_URL": "https://passport.aastar.io",
+        // TODO confirm the sender address/domain with AAStar before deploy:
+        "MAIL_FROM": "AAStar <no-reply@aastar.io>",
+        "ENVIRONMENT": "production",
+        "AIRACCOUNT": "on"
+      }
+    }
   }
 }
