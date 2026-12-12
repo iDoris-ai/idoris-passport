@@ -1,4 +1,5 @@
 import type { ClientDiscovery, SchemaClient } from "@better-auth/oauth-provider";
+import { WALLET_SCOPE } from "@aastar/better-auth-airaccount";
 
 type ResolveCtx = Parameters<ClientDiscovery["resolve"]>[0];
 type AnySchemaClient = SchemaClient<any>;
@@ -22,12 +23,25 @@ export const PILOTHOUSE_REDIRECT_URI = "dev.pilothouse.passport:/callback";
 export const COMMUNITY_TOWN_CLIENT_ID = "community-town-web";
 /** Default web callback of Community Town; override with COMMUNITY_TOWN_REDIRECT_URIS (comma separated). */
 export const COMMUNITY_TOWN_REDIRECT_URI = "https://town.aastar.io/auth/callback";
+
+export const AIRACCOUNT_DEMO_CLIENT_ID = "airaccount-demo-web";
+/** Default web callback of the AirAccount demo client; override with AIRACCOUNT_DEMO_REDIRECT_URIS (comma separated). */
+export const AIRACCOUNT_DEMO_REDIRECT_URI = "https://demo.aastar.io/api/auth/callback/airaccount";
 const WEB_CALLBACK_PATH = "/auth/callback";
+/**
+ * Where a site's own Better Auth receives the code when it signs in through
+ * Passport with genericOAuth (provider id "airaccount"): the core
+ * `callback/:id` route under the default basePath.
+ */
+const BETTER_AUTH_AIRACCOUNT_CALLBACK_PATH = "/api/auth/callback/airaccount";
 
 const DISCOVERY_ID = "idoris-first-party";
 
 /** Env vars the first-party client table reads its redirect URIs from. */
-export type FirstPartyEnv = Partial<Record<"PILOTHOUSE_REDIRECT_URI" | "COMMUNITY_TOWN_REDIRECT_URIS", string>>;
+export type FirstPartyEnv = Partial<Record<
+  "PILOTHOUSE_REDIRECT_URI" | "COMMUNITY_TOWN_REDIRECT_URIS" | "AIRACCOUNT_DEMO_REDIRECT_URIS" | "AIRACCOUNT",
+  string
+>>;
 
 /**
  * Validates a native-app callback URI and returns it. Only native callbacks
@@ -66,11 +80,16 @@ export function resolvePilothouseRedirectUri(raw?: string): string {
  * development). No credentials, query or fragment, and the entry must equal
  * its normalized form. Any invalid entry throws at startup.
  */
-export function resolveWebRedirectUris(raw: string | undefined, fallback: string, name: string): string[] {
+export function resolveWebRedirectUris(
+  raw: string | undefined,
+  fallback: string,
+  name: string,
+  paths: readonly string[] = [WEB_CALLBACK_PATH],
+): string[] {
   const list = raw?.trim() ? raw.split(",").map((item) => item.trim()) : [fallback];
   const fail = (item: string): never => {
     throw new Error(
-      `${name} must be comma-separated https://<host>${WEB_CALLBACK_PATH} URLs (http only for 127.0.0.1/localhost), got entry: ${item || "(empty)"}`,
+      `${name} must be comma-separated https://<host>{${paths.join("|")}} URLs (http only for 127.0.0.1/localhost), got entry: ${item || "(empty)"}`,
     );
   };
   for (const item of list) {
@@ -82,7 +101,7 @@ export function resolveWebRedirectUris(raw: string | undefined, fallback: string
     }
     const loopback = url.hostname === "127.0.0.1" || url.hostname === "localhost";
     if (url.protocol !== "https:" && !(url.protocol === "http:" && loopback)) fail(item);
-    if (url.pathname !== WEB_CALLBACK_PATH) fail(item);
+    if (!paths.includes(url.pathname)) fail(item);
     // includes(): a bare trailing "?" or "#" leaves search/hash empty but stays in href
     if (url.username || url.password || url.search || url.hash || item.includes("?") || item.includes("#")) fail(item);
     if (url.href !== item) fail(item);
@@ -104,6 +123,16 @@ export function resolveCommunityTownRedirectUris(raw?: string): string[] {
   return resolveWebRedirectUris(raw, COMMUNITY_TOWN_REDIRECT_URI, "COMMUNITY_TOWN_REDIRECT_URIS");
 }
 
+export function resolveAirAccountDemoRedirectUris(raw?: string): string[] {
+  // The demo client is a site that runs Better Auth itself, so its callback is
+  // Better Auth's genericOAuth route; /auth/callback stays valid for sites that
+  // handle the code themselves.
+  return resolveWebRedirectUris(raw, AIRACCOUNT_DEMO_REDIRECT_URI, "AIRACCOUNT_DEMO_REDIRECT_URIS", [
+    WEB_CALLBACK_PATH,
+    BETTER_AUTH_AIRACCOUNT_CALLBACK_PATH,
+  ]);
+}
+
 /** One row of the first-party client table. Add a new client by adding a row. */
 export interface FirstPartyClientSpec {
   clientId: string;
@@ -112,6 +141,10 @@ export interface FirstPartyClientSpec {
   kind: "native" | "web";
   /** Reads and validates this client's redirect URIs from the environment (throws if invalid). */
   redirectUris: (env: FirstPartyEnv) => string[];
+  /** Scopes used for both client discovery and registration checks. */
+  scopes: string[];
+  /** When true the row is only registered while AIRACCOUNT=on (AirAccount-gated clients). */
+  requiresAirAccount?: boolean;
 }
 
 export const FIRST_PARTY_CLIENTS: readonly FirstPartyClientSpec[] = [
@@ -119,13 +152,25 @@ export const FIRST_PARTY_CLIENTS: readonly FirstPartyClientSpec[] = [
     clientId: PILOTHOUSE_CLIENT_ID,
     name: "Pilothouse (macOS)",
     kind: "native",
+    scopes: ["openid", "offline_access"],
     redirectUris: (env) => [resolvePilothouseRedirectUri(env.PILOTHOUSE_REDIRECT_URI)],
   },
   {
     clientId: COMMUNITY_TOWN_CLIENT_ID,
     name: "Community Town",
     kind: "web",
+    scopes: ["openid", "offline_access"],
     redirectUris: (env) => resolveCommunityTownRedirectUris(env.COMMUNITY_TOWN_REDIRECT_URIS),
+  },
+  {
+    clientId: AIRACCOUNT_DEMO_CLIENT_ID,
+    name: "AirAccount Demo (web)",
+    kind: "web",
+    redirectUris: (env) => resolveAirAccountDemoRedirectUris(env.AIRACCOUNT_DEMO_REDIRECT_URIS),
+    // Public client like every first-party web client (PKCE S256, no secret);
+    // the wallet scope is what carries the AirAccount on-chain claims.
+    scopes: ["openid", WALLET_SCOPE],
+    requiresAirAccount: true,
   },
 ];
 
@@ -137,7 +182,9 @@ export interface ResolvedFirstPartyClient {
 
 /** Resolves (and validates) every row; throws at startup on any invalid configuration. */
 export function resolveFirstPartyClients(env: FirstPartyEnv = {}): ResolvedFirstPartyClient[] {
-  return FIRST_PARTY_CLIENTS.map((spec) => ({ spec, redirectUris: spec.redirectUris(env) }));
+  return FIRST_PARTY_CLIENTS
+    .filter((spec) => !spec.requiresAirAccount || env.AIRACCOUNT === "on")
+    .map((spec) => ({ spec, redirectUris: spec.redirectUris(env) }));
 }
 
 function schemaClient({ spec, redirectUris }: ResolvedFirstPartyClient): AnySchemaClient {
@@ -147,7 +194,7 @@ function schemaClient({ spec, redirectUris }: ResolvedFirstPartyClient): AnySche
     clientSecret: undefined,
     name: spec.name,
     redirectUris,
-    scopes: ["openid", "offline_access"],
+    scopes: spec.scopes,
     grantTypes: ["authorization_code", "refresh_token"],
     responseTypes: ["code"],
     applicationType: spec.kind,
