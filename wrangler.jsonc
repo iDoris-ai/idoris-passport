@@ -30,15 +30,17 @@
         {
           "binding": "DB",
           "database_name": "aastar-passport",
-          "database_id": "00000000-0000-0000-0000-000000000000"
+          "database_id": "8717c032-e37e-40ef-a7a6-043fca40d7a8"
         }
       ],
       "vars": {
         "BETTER_AUTH_URL": "https://passport.aastar.io",
-        // TODO confirm the sender address/domain with AAStar before deploy:
+        // aastar.io is a verified Resend sending domain.
         "MAIL_FROM": "AAStar <no-reply@aastar.io>",
         "ENVIRONMENT": "production",
-        "AIRACCOUNT": "on"
+        "AIRACCOUNT": "on",
+        // The Cos72 demo community site signs in here with Better Auth genericOAuth.
+        "AIRACCOUNT_DEMO_REDIRECT_URIS": "https://cos72.aastar.io/api/auth/callback/airaccount"
       }
     }
   }
