@@ -144,7 +144,7 @@ function copyFor(language: Language, brand: string) {
 }
 
 export function page(language: Language, title: string, oauthQuery: string, content: string, script: string, managePasskeys: boolean, brand: string,
-  options: { wide?: boolean; logo?: boolean } = {}): Response {
+  options: { wide?: boolean; logo?: boolean; width?: number; style?: string } = {}): Response {
   const nonce = crypto.randomUUID();
   const t = managePasskeys ? { ...copyFor(language, brand), ...airAccountCopy[language] } : copyFor(language, brand);
   const html = `<!doctype html>
@@ -158,7 +158,7 @@ export function page(language: Language, title: string, oauthQuery: string, cont
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--fg);min-height:100vh;display:flex;align-items:center;justify-content:center;
     font:15px/1.7 ui-sans-serif,system-ui,-apple-system,"PingFang SC","Noto Sans SC",sans-serif}
-  .card{width:min(${options.wide ? 760 : 400}px,calc(100% - 32px));background:var(--card);border:1px solid var(--line);border-radius:16px;
+  .card{width:min(${options.width ?? (options.wide ? 760 : 400)}px,calc(100% - 32px));background:var(--card);border:1px solid var(--line);border-radius:16px;
     padding:32px 28px;box-shadow:0 6px 24px rgba(0,0,0,.05)}
   .brand{margin:0 0 6px;font-size:13px;font-weight:700;letter-spacing:.04em;color:var(--brand)}
   h1{font-size:21px;margin:0 0 4px}
@@ -191,6 +191,7 @@ export function page(language: Language, title: string, oauthQuery: string, cont
   #status:not(:empty){padding:8px 12px;border-radius:8px;font-weight:600;color:#0a7a43;background:#e7f6ee}
   #status[data-kind="error"]:not(:empty){color:#a32222;background:#fceaea}
   [hidden]{display:none!important}
+${options.style ?? ""}
 ${brand === "AAStar" ? `  /* AAStar palette, matching the home page (colors from the logo) */
   :root{--brand:#c8431b;--fg:#141b2d}
   button:not(.secondary):not(.link){border-color:transparent;background:linear-gradient(135deg,#f28c28,#e4512f);color:#141b2d}
