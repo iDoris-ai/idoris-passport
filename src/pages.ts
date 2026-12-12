@@ -1,3 +1,5 @@
+import { BRAND_LOGO_PATH } from "./brand-assets.ts";
+
 export type Language = "zh" | "en";
 
 const copy = {
@@ -131,7 +133,7 @@ function publicKeyCredentialToJson(credential) {
 }
 `;
 
-function languageOf(request: Request): Language {
+export function languageOf(request: Request): Language {
   return (request.headers.get("accept-language") ?? "").toLowerCase().startsWith("zh") ? "zh" : "en";
 }
 
@@ -141,7 +143,8 @@ function copyFor(language: Language, brand: string) {
   return { ...c, signIn: c.signIn.replace("{brand}", brand) };
 }
 
-function page(language: Language, title: string, oauthQuery: string, content: string, script: string, managePasskeys: boolean, brand: string): Response {
+export function page(language: Language, title: string, oauthQuery: string, content: string, script: string, managePasskeys: boolean, brand: string,
+  options: { wide?: boolean; logo?: boolean } = {}): Response {
   const nonce = crypto.randomUUID();
   const t = managePasskeys ? { ...copyFor(language, brand), ...airAccountCopy[language] } : copyFor(language, brand);
   const html = `<!doctype html>
@@ -155,14 +158,23 @@ function page(language: Language, title: string, oauthQuery: string, content: st
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--fg);min-height:100vh;display:flex;align-items:center;justify-content:center;
     font:15px/1.7 ui-sans-serif,system-ui,-apple-system,"PingFang SC","Noto Sans SC",sans-serif}
-  .card{width:min(400px,calc(100% - 32px));background:var(--card);border:1px solid var(--line);border-radius:16px;
+  .card{width:min(${options.wide ? 760 : 400}px,calc(100% - 32px));background:var(--card);border:1px solid var(--line);border-radius:16px;
     padding:32px 28px;box-shadow:0 6px 24px rgba(0,0,0,.05)}
   .brand{margin:0 0 6px;font-size:13px;font-weight:700;letter-spacing:.04em;color:var(--brand)}
   h1{font-size:21px;margin:0 0 4px}
   .sub{margin:0 0 20px;font-size:13.5px;color:var(--muted)}
-  input{width:100%;padding:11px 14px;border-radius:10px;border:1px solid var(--line);background:var(--bg);font:inherit}
+  input,textarea{width:100%;padding:11px 14px;border-radius:10px;border:1px solid var(--line);background:var(--bg);font:inherit}
+  input[type=checkbox]{width:auto;accent-color:var(--brand)}
+  textarea{resize:vertical;display:block}
+  label{margin-top:8px;min-width:0}
+  .logo{float:left;margin-right:10px;object-fit:contain}
+  article{border-top:1px solid var(--line);margin-top:20px;overflow-wrap:anywhere}
+  article dd{white-space:pre-wrap}
+  article button{width:auto;display:inline-flex}
+  a{color:var(--brand);text-underline-offset:3px}
   input.otp{text-align:center;font-size:22px;letter-spacing:.35em;font-variant-numeric:tabular-nums}
-  button{display:flex;align-items:center;justify-content:center;width:100%;min-height:44px;margin-top:10px;padding:10px 18px;
+  a.primary{text-decoration:none}
+  button,a.primary{display:flex;align-items:center;justify-content:center;width:100%;min-height:44px;margin-top:10px;padding:10px 18px;
     border-radius:22px;border:1px solid var(--brand);background:var(--brand);color:#fff;font:inherit;font-weight:600;cursor:pointer}
   button.secondary{background:var(--bg);color:var(--fg);border-color:var(--line)}
   button:disabled{opacity:.5;cursor:wait}
@@ -179,10 +191,15 @@ function page(language: Language, title: string, oauthQuery: string, content: st
   #status:not(:empty){padding:8px 12px;border-radius:8px;font-weight:600;color:#0a7a43;background:#e7f6ee}
   #status[data-kind="error"]:not(:empty){color:#a32222;background:#fceaea}
   [hidden]{display:none!important}
+${brand === "AAStar" ? `  /* AAStar palette, matching the home page (colors from the logo) */
+  :root{--brand:#c8431b;--fg:#141b2d}
+  button:not(.secondary):not(.link){border-color:transparent;background:linear-gradient(135deg,#f28c28,#e4512f);color:#141b2d}
+  .brand{color:#141b2d}` : ""}
 </style>
 </head>
 <body>
 <main class="card" data-oauth-query="${escapeHtml(oauthQuery)}">
+  ${options.logo && brand === "AAStar" ? `<a href="/"><img class="logo" src="${BRAND_LOGO_PATH}" width="48" height="48" alt="AAStar"></a>` : ""}
   <p class="brand">${escapeHtml(brand)}</p>
   <h1>${escapeHtml(title)}</h1>
   ${content}
@@ -220,10 +237,7 @@ async function api(path, body) {
 //  2. a native app callback (e.g. dev.pilothouse.passport:/callback) that is
 //     exactly the redirect_uri of this signed authorization request (the query
 //     string may only carry what the server appends: code, state, iss);
-//  3. an http(s) web callback (e.g. https://town.aastar.io/auth/callback) that,
-//     once query and fragment are stripped, is exactly the redirect_uri of this
-//     signed authorization request (same rule as 2; the redirect_uri itself was
-//     already checked against the client's registered list by the server).
+//  3. a web callback matching the registered path and any fixed query params.
 // Any other http(s) URL — including protocol-relative ones — is refused.
 function safeRedirectTarget(target) {
   if (typeof target !== "string" || !target) return null;
@@ -234,7 +248,13 @@ function safeRedirectTarget(target) {
   }
   const expected = oauthQuery ? new URLSearchParams(oauthQuery).get("redirect_uri") : null;
   if (!expected) return null;
-  return url.href.split(/[?#]/)[0] === expected ? url.href : null;
+  const registered = new URL(expected);
+  const actual = new URL(url.href);
+  for (const key of ["code", "state", "iss", "error", "error_description", "error_uri"]) {
+    actual.searchParams.delete(key);
+    registered.searchParams.delete(key);
+  }
+  return actual.href === registered.href ? url.href : null;
 }
 function followRedirect(result) {
   if (!result || result.redirect !== true) return false;
@@ -251,7 +271,7 @@ ${script}
     headers: {
       "Content-Type": "text/html; charset=UTF-8",
       "Cache-Control": "no-store",
-      "Content-Security-Policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+      "Content-Security-Policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
       "Referrer-Policy": "no-referrer",
       "X-Content-Type-Options": "nosniff",
       "X-Frame-Options": "DENY",
@@ -262,7 +282,13 @@ ${script}
 export function signInPage(request: Request, airAccount: boolean, brand: string): Response {
   const language = languageOf(request);
   const t = copyFor(language, brand);
-  const query = new URL(request.url).search.replace(/^\?/, "");
+  const url = new URL(request.url);
+  // Keep signed authorization parameters byte-for-byte intact. A standalone
+  // local return path must never be submitted as an oauth_query.
+  const query = url.searchParams.has("client_id") ? url.search.slice(1) : "";
+  const target = url.searchParams.get("next");
+  const next = airAccount && !query && target && ["/apply", "/admin/communities", "/airaccount"].includes(target)
+    ? target : null;
   return page(language, t.signIn, query, `
   <p class="sub">${t.subtitle}</p>
   <form id="request-code">
@@ -277,6 +303,12 @@ export function signInPage(request: Request, airAccount: boolean, brand: string)
   </form>${airAccount ? `
   <p class="center">${airAccountCopy[language].orDivider}</p>
   <button id="airaccount-login" type="button" class="secondary">${airAccountCopy[language].airAccountLogin}</button>` : ``}`, `
+function finishSignIn(result) {
+  if (followRedirect(result)) return;
+  const next = ${JSON.stringify(next)};
+  if (next) window.location.assign(next);
+  else showStatus(t.signedIn);
+}
 const requestForm = document.querySelector("#request-code");
 const verifyForm = document.querySelector("#verify-code");
 const emailInput = document.querySelector("#email");
@@ -331,7 +363,7 @@ verifyForm.addEventListener("submit", async (event) => {
     });
     // With a signed OAuth request Better Auth answers with the next step
     // (the consent page, or the app callback) and we follow it right away.
-    if (!followRedirect(result)) showStatus(t.signedIn);
+    finishSignIn(result);
   } catch (error) {
     showStatus(error instanceof FeedbackError ? error.message : t.failed, "error");
   } finally {
@@ -352,7 +384,7 @@ document.querySelector("#airaccount-login").addEventListener("click", async (eve
     });
     // Like the email-otp sign-in: with a signed OAuth request the answer is
     // the next step (consent page or app callback), followed right away.
-    if (!followRedirect(result)) showStatus(t.signedIn);
+    finishSignIn(result);
   } catch (error) {
     showStatus(error instanceof FeedbackError ? error.message : t.failed, "error");
   } finally {
@@ -360,10 +392,10 @@ document.querySelector("#airaccount-login").addEventListener("click", async (eve
   }
 });
 ` : ``}
-`, false, brand);
+`, false, brand, { logo: airAccount });
 }
 
-export function consentPage(request: Request, brand: string): Response {
+export function consentPage(request: Request, brand: string, airAccount = false): Response {
   const language = languageOf(request);
   const t = copyFor(language, brand);
   const query = new URL(request.url).search.replace(/^\?/, "");
@@ -403,7 +435,7 @@ document.querySelector("#consent").addEventListener("submit", async (event) => {
     event.submitter.disabled = false;
   }
 });
-`, false, brand);
+`, false, brand, { logo: airAccount });
 }
 
 /**
@@ -424,7 +456,7 @@ export function airAccountPage(request: Request, brand: string): Response {
   <button id="bind" type="submit">${t.bind}</button>
   <p class="center" id="login-row" hidden>
     <span id="login-note">${t.needLogin}</span>
-    <a href="/sign-in" id="login-link">${t.relogin}</a>
+    <a href="/sign-in?next=/airaccount" id="login-link">${t.relogin}</a>
   </p>`, `
 ${WEBAUTHN_HELPERS}
 const bindButton = document.querySelector("#bind");
@@ -478,5 +510,5 @@ bindButton.addEventListener("click", async () => {
   }
 });
 loadStatus();
-`, true, brand);
+`, true, brand, { logo: true });
 }

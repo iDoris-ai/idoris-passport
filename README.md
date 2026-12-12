@@ -13,7 +13,7 @@ iDoris 的统一登录服务（Passport）。纯 [Better Auth](https://www.bette
 - 发信失败会让发码接口返回错误，不会回成功；日志只输出 warn 及以上，不记录验证码、令牌、cookie。
 - **AirAccount Passkey 登录（开关式）**：仅当 `AIRACCOUNT=on` 时启用。启用后登录页多一个「用 AirAccount 登录」按钮（WebAuthn discoverable credential，`rpId` 默认为 `aastar.io`），另有 `/airaccount` 页面用于查看/绑定 Passkey（绑定需要已登录且会话足够新鲜）；OIDC 的 scope 多出 `wallet`（携带链上地址 claim，目前插件第一阶段 address 为空，不会出 claim）；第一方客户端多一个 `airaccount-demo-web`。开关为其他任何值（含未设置）时，插件不注册、页面无按钮、`/airaccount` 404、`wallet` scope 以 `invalid_scope` 拒绝，认证行为和接口与 main 一致（migration 0001 会建一张开关关闭时不读写的表）。实现依赖插件包 `@aastar/better-auth-airaccount`。
 
-> 依赖说明：AirAccount 插件来自 npm 包 [`@aastar/better-auth-airaccount`](https://github.com/AAStarCommunity/better-auth-airaccount)（锁定 `0.1.0-alpha.0`；peer `@better-auth/core@1.7.29` 与本仓库 better-auth 1.7.29 对齐）。
+> 依赖说明：AirAccount 插件来自 npm 包 [`@aastar/better-auth-airaccount`](https://github.com/AAStarCommunity/better-auth-airaccount)（锁定 `0.1.0-alpha.1`；peer `@better-auth/core@1.7.29` 与本仓库 better-auth 1.7.29 对齐）。
 
 ## 配置项
 
@@ -28,10 +28,19 @@ iDoris 的统一登录服务（Passport）。纯 [Better Auth](https://www.bette
 | `PILOTHOUSE_REDIRECT_URI` | Pilothouse 原生回调地址，默认 `dev.pilothouse.passport:/callback`；只接受「反向域名 scheme + `:/callback`」的无 host 格式（如本地预览构建用 `dev.pilothouse.preview:/callback`），非法值启动时报错 |
 | `COMMUNITY_TOWN_REDIRECT_URIS` | Community Town 网页回调，逗号分隔可多个，默认 `https://town.aastar.io/auth/callback`；每项必须是 `https://<host>/auth/callback`（仅 `127.0.0.1` / `localhost` 允许 `http:`，供本地开发），不得带用户名密码、query、hash（末尾单独的 `?`、`#` 也不行），且须与规范化形式一致，非法值启动时报错。回环 `http:` 回调只在 `ENVIRONMENT=local` 时可用，其他环境（含未设置）里配置了也会在授权时被拒 |
 | `AIRACCOUNT` | 仅当值恰好为 `on` 时启用 AirAccount Passkey 登录；其他任何值（含未设置）行为与开关前一致 |
+| `ADMIN_EMAILS` | 社区审核管理员，逗号分隔，邮箱须已验证，匹配时忽略大小写。仅用 Worker secret 保存，部署检查禁止写入任何 `vars` 块。未配置时仍接收申请，管理员页面返回 404，日志会提示通知未发送 |
 | `AIRACCOUNT_RP_ID` | AirAccount 的 WebAuthn rpId，默认 `aastar.io`（仅 `ENVIRONMENT=local` 可覆盖）；本地测试用 `localhost` |
 | `AIRACCOUNT_KMS_URL` | KMS 地址，默认 `https://kms.aastar.io`。非 `local` 环境必须使用 HTTPS，不能带用户名、密码、query 或 fragment。本地测试指向 loopback 假 KMS |
 | `AIRACCOUNT_KMS_API_KEY` | 可选，作为 `x-api-key` 发给 KMS（生产环境属 secret，用 `wrangler secret put`，不要写进 vars） |
 | `AIRACCOUNT_DEMO_REDIRECT_URIS` | `airaccount-demo-web` 客户端的网页回调，规则同 `COMMUNITY_TOWN_REDIRECT_URIS`，但路径可以是 `/auth/callback`（自己处理授权码的站）或 `/api/auth/callback/airaccount`（用 Better Auth `genericOAuth` 接入的站），默认 `https://demo.aastar.io/api/auth/callback/airaccount`；只在 `AIRACCOUNT=on` 时读取 |
+
+## 社区申请和审核
+
+在已应用 `0002_community_application.sql` 且 `AIRACCOUNT=on` 的部署上，申请人从 `/apply` 用已验证邮箱登录，提交社区信息、官网和 1–5 个回调地址。每人最多同时有 3 条待审申请，滚动 24 小时内最多提交 5 次，全站待审上限 200 条。开通中的申请也计入个人和全站待审限额。待审超过 30 天的申请标为已过期，只从全站限额中扣除，仍可审核。申请人可查看最近 20 条申请，撤回自己的待审申请，或查看拒绝理由和集成链接。
+
+管理员从 `/sign-in?next=/admin/communities` 登录并审核。页面按提交时间显示最早的 100 条待审或开通中申请和最近 50 条其他申请。开通中断超过 2 分钟后，刷新页面即可用原 client_id 重试开通。通过后，Passport 签发使用 PKCE 和授权码的公开 Web 客户端，权限为 `openid wallet`，需要用户同意。邮件包含 client_id、回调和使用首个获批回调的集成链接。关闭 AIRACCOUNT 后，社区客户端无法授权或换取令牌。停用客户端后保留审核记录，并从首页移除。通知失败会记录错误，已保存的决定仍然生效。
+
+`src/community-applications.ts` 导出 `listedSites(env, language = "en")`，语言可选 `"zh"` 或 `"en"`。返回的 `{ name, url, description, demo? }[]` 以 Cos72 演示站开头，其后是最近通过且同意公开展示的最多 50 个启用站点。
 
 ## 本地开发
 
@@ -141,8 +150,8 @@ Community Town 是第二个第一方公开客户端（`kind: web`，浏览器里
 
 ## 安全说明
 
-- **客户端登记完全关闭**：动态注册（`POST /oauth2/register`）关闭，且官方 `clientPrivileges` 对 create/update/delete/rotate/list/read 全部拒绝——任何已登录会话都无法登记自己的 OAuth 客户端。唯一存在的客户端是代码声明的第一方客户端（`clientDiscovery` 扩展，存量行以代码定义为准）。
-- **scope 收窄**：provider 默认只签发 `openid`、`offline_access`。开启 AirAccount 时，demo 客户端还可以申请 `wallet`。id_token 不含 email。
+- **客户端登记**。动态注册（`POST /oauth2/register`）关闭，官方 `clientPrivileges` 对 create/update/delete/rotate/list/read 全部拒绝。第一方客户端由代码声明，社区客户端由管理员审核通过后使用 Better Auth adapter 开通。
+- **权限范围**。provider 默认只签发 `openid`、`offline_access`。开启 AirAccount 时，demo 和获批社区客户端可以申请 `openid wallet`。id_token 不含 email。
 - **自定义 scheme 的平台限制**：`dev.pilothouse.passport` 这类自定义 scheme 可以被另一只 macOS App 声明。PKCE S256 能挡住「截走别人发起的授权码」，挡不住「恶意 App 自己发起授权、用户在真登录页上同意、回调落回这只 App」——这是公开客户端 + 自定义 scheme 的平台限制，不是实现漏洞。
 - **jwt 插件的 `/api/auth/token`**：该端点会签发一把与 id_token 同源（同一 JWKS 私钥）的 JWT，但它的 `aud` 是 issuer 自己、载荷是用户记录，不是 OAuth id_token。Pilothouse 必须核对 `aud === pilothouse-macos`，不能只认 issuer 和签名。
 - **密钥**：`BETTER_AUTH_SECRET` 至少 32 个随机字符，短密钥启动即报错；日志只输出 warn 及以上，不记录验证码、令牌、cookie。
@@ -154,13 +163,18 @@ src/auth.ts               Better Auth 配置（jwt / oauthProvider / emailOTP �
 src/index.ts              Worker 入口：/sign-in、/consent、well-known、/api/auth 转发
 src/pages.ts              登录页 / 同意页（中英双语、内联、CSP nonce）
 src/trusted-clients.ts    第一方客户端的代码声明（clientDiscovery 扩展）
+src/communities.ts        社区申请、审核、停用与邮件通知
+src/community-applications.ts   申请校验、限额、客户端开通与首页站点
+src/community-pages.ts    双语申请和审核页面
 src/email/resend.ts       Resend HTTP API 发信（支持 RESEND_API_URL 本地截获）
-migrations/               Better Auth 官方迁移 API 生成的建表 SQL
+migrations/               Better Auth 迁移和社区申请表建表 SQL
 scripts/generate-migrations.ts   重新生成 migrations
 scripts/register-client.ts       按配置登记和核验第一方客户端
 scripts/run-tests.mjs            e2e 测试编排（wrangler dev + 本地 D1 + 邮件截获 + loopback 假 KMS）
 scripts/check-deploy.mjs         部署前检查环境、D1 UUID、AAStar 配置与密钥存放位置
 test/e2e.test.ts                 端到端测试（开关关闭）
+test/community-store.test.ts     内存 SQLite 测试，覆盖回滚、邮件失败和公开列表
+test/communities.test.ts         社区申请与审核端到端测试（第三阶段）
 test/airaccount.test.ts         AirAccount Passkey 端到端测试（开关打开，第三阶段）
 test/authenticator.ts            软件 WebAuthn 认证器（来自插件仓库 test/authenticator.ts）
 ```

@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
-    "test": "node --test test/check-deploy.test.mjs test/trusted-clients.test.ts && node scripts/run-tests.mjs",
+    "test": "node --test test/check-deploy.test.mjs test/trusted-clients.test.ts test/community-store.test.ts && node scripts/run-tests.mjs",
     "typecheck": "tsc --noEmit",
     "deploy": "node scripts/check-deploy.mjs --env \"\" && wrangler deploy --env \"\"",
     "deploy:aastar": "node scripts/check-deploy.mjs --env aastar && wrangler deploy --env aastar",
@@ -14,7 +14,7 @@
   },
   "packageManager": "pnpm@10.34.5",
   "dependencies": {
-    "@aastar/better-auth-airaccount": "0.1.0-alpha.0",
+    "@aastar/better-auth-airaccount": "0.1.0-alpha.1",
     "@better-auth/core": "1.7.29",
     "@better-auth/oauth-provider": "1.7.29",
     "better-auth": "1.7.29"

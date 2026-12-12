@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@aastar/better-auth-airaccount':
-        specifier: 0.1.0-alpha.0
-        version: 0.1.0-alpha.0(@better-auth/core@1.7.29(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-call@1.4.6(zod@4.6.7))(jose@6.3.0)(kysely@0.29.9)(nanostores@1.5.5))(better-auth@1.7.29)
+        specifier: 0.1.0-alpha.1
+        version: 0.1.0-alpha.1(@better-auth/core@1.7.29(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-call@1.4.6(zod@4.6.7))(jose@6.3.0)(kysely@0.29.9)(nanostores@1.5.5))(better-auth@1.7.29)
       '@better-auth/core':
         specifier: 1.7.29
         version: 1.7.29(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-call@1.4.6(zod@4.6.7))(jose@6.3.0)(kysely@0.29.9)(nanostores@1.5.5)
@@ -42,8 +42,8 @@ importers:
 
 packages:
 
-  '@aastar/better-auth-airaccount@0.1.0-alpha.0':
-    resolution: {integrity: sha512-zq3GjO+l/C3fVEYOXX8tgollhVluT0xbh3QzDBRYj3ZsCKT4x7RSntswfUm+Vb+SNynzZ2pmgx9+ePopzeY+YQ==, tarball: https://registry.npmjs.org/@aastar/better-auth-airaccount/-/better-auth-airaccount-0.1.0-alpha.0.tgz}
+  '@aastar/better-auth-airaccount@0.1.0-alpha.1':
+    resolution: {integrity: sha512-nPrl3RFI+Xascw97HCGyNjQyfpsBIS9f45QHaYokXdaVKbjxHOxw9romfl5hufcSPk22u6qtPcG5CzXF2vJCJg==, tarball: https://registry.npmjs.org/@aastar/better-auth-airaccount/-/better-auth-airaccount-0.1.0-alpha.1.tgz}
     peerDependencies:
       '@better-auth/core': '>=1.7.28 <1.8'
       better-auth: '>=1.7.28 <1.8'
@@ -997,7 +997,7 @@ packages:
 
 snapshots:
 
-  '@aastar/better-auth-airaccount@0.1.0-alpha.0(@better-auth/core@1.7.29(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-call@1.4.6(zod@4.6.7))(jose@6.3.0)(kysely@0.29.9)(nanostores@1.5.5))(better-auth@1.7.29)':
+  '@aastar/better-auth-airaccount@0.1.0-alpha.1(@better-auth/core@1.7.29(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-call@1.4.6(zod@4.6.7))(jose@6.3.0)(kysely@0.29.9)(nanostores@1.5.5))(better-auth@1.7.29)':
     dependencies:
       '@better-auth/core': 1.7.29(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-call@1.4.6(zod@4.6.7))(jose@6.3.0)(kysely@0.29.9)(nanostores@1.5.5)
       '@simplewebauthn/browser': 13.3.0
