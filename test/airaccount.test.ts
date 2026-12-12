@@ -215,6 +215,24 @@ test("discovery document advertises the wallet scope when AIRACCOUNT=on", async 
   assert.ok(doc.scopes_supported.includes("wallet"), `scopes_supported must contain wallet, got ${JSON.stringify(doc.scopes_supported)}`);
 });
 
+test("BRAND_NAME (AAStar in this phase) replaces iDoris on pages and in the sign-in mail", async () => {
+  const html = await (await fetch(`${BASE}/sign-in`)).text();
+  assert.ok(html.includes("<title>Sign in to AAStar · AAStar</title>"), "sign-in page title must carry the brand");
+  assert.ok(html.includes('<p class="brand">AAStar</p>'), "sign-in page must show the brand");
+  assert.ok(!html.includes("iDoris"), "no iDoris text may remain on the sign-in page");
+  for (const path of ["/consent", "/airaccount"]) {
+    const page = await (await fetch(`${BASE}${path}`)).text();
+    assert.ok(!page.includes("iDoris") && page.includes('<p class="brand">AAStar</p>'), `${path} must carry the brand`);
+  }
+  const email = freshEmail();
+  const send = await post("/email-otp/send-verification-otp", { email, type: "sign-in" });
+  assert.equal(send.status, 200);
+  await waitForOtp(email);
+  const mail = await latestMail(email);
+  assert.equal(mail?.subject, "Your AAStar sign-in code");
+  assert.ok(mail?.text?.startsWith("Your AAStar sign-in code is "), "mail body must carry the brand");
+});
+
 test("sign-in page offers the AirAccount button when AIRACCOUNT=on", async () => {
   const res = await fetch(`${BASE}/sign-in`);
   assert.equal(res.status, 200);

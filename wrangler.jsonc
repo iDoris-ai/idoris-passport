@@ -37,6 +37,7 @@
         "BETTER_AUTH_URL": "https://passport.aastar.io",
         // aastar.io is a verified Resend sending domain.
         "MAIL_FROM": "AAStar <no-reply@aastar.io>",
+        "BRAND_NAME": "AAStar",
         "ENVIRONMENT": "production",
         "AIRACCOUNT": "on",
         // The Cos72 demo community site signs in here with Better Auth genericOAuth.

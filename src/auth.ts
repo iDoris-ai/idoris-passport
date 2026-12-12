@@ -15,6 +15,8 @@ export interface Env {
   BETTER_AUTH_URL: string;
   BETTER_AUTH_SECRET: string;
   MAIL_FROM: string;
+  /** Name shown on pages and in sign-in mail. Defaults to iDoris. */
+  BRAND_NAME?: string;
   ENVIRONMENT: string;
   RESEND_API_KEY?: string;
   /** Local testing only: a loopback URL that captures mail instead of Resend. */
@@ -42,6 +44,11 @@ export interface Env {
 /** AirAccount (passkey) sign-in is enabled only when AIRACCOUNT is exactly "on". */
 export function airAccountEnabled(env: Pick<Env, "AIRACCOUNT">): boolean {
   return env.AIRACCOUNT === "on";
+}
+
+/** The deployment's brand for pages and mail: BRAND_NAME, or iDoris when unset. */
+export function brandName(env: Pick<Env, "BRAND_NAME">): string {
+  return env.BRAND_NAME?.trim() || "iDoris";
 }
 
 function airAccountOptions(env: Partial<Env>, issuer: string) {
@@ -187,16 +194,17 @@ export function authOptions(
           // a throw here propagates to a 500 on the send endpoint.)
           if (!env.RESEND_API_KEY) throw new Error("RESEND_API_KEY is not configured; cannot send the sign-in code");
           const headers = request?.headers;
+          const brand = brandName(env);
           const language = headers?.get("x-idoris-language") === "zh" ? "zh"
             : (headers?.get("accept-language") ?? "").toLowerCase().startsWith("zh") ? "zh" : "en";
           const result = await sendResendEmail({
             apiKey: env.RESEND_API_KEY,
             from: env.MAIL_FROM,
             to: email,
-            subject: language === "zh" ? "你的 iDoris 登录验证码" : "Your iDoris sign-in code",
+            subject: language === "zh" ? `你的 ${brand} 登录验证码` : `Your ${brand} sign-in code`,
             text: language === "zh"
-              ? `你的 iDoris 登录验证码是 ${otp}，10 分钟内有效。如果不是你本人操作，请忽略此邮件。`
-              : `Your iDoris sign-in code is ${otp}. It expires in 10 minutes. If you did not request it, ignore this email.`,
+              ? `你的 ${brand} 登录验证码是 ${otp}，10 分钟内有效。如果不是你本人操作，请忽略此邮件。`
+              : `Your ${brand} sign-in code is ${otp}. It expires in 10 minutes. If you did not request it, ignore this email.`,
             tag: "idoris_sign_in_otp",
             endpoint: env.RESEND_API_URL,
           });

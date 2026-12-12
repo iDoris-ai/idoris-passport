@@ -2,7 +2,7 @@ export type Language = "zh" | "en";
 
 const copy = {
   zh: {
-    signIn: "登录 iDoris",
+    signIn: "登录 {brand}",
     subtitle: "使用邮箱验证码登录，完成应用授权。",
     email: "邮箱地址",
     send: "发送验证码",
@@ -26,7 +26,7 @@ const copy = {
     unknownApp: "未知应用",
   },
   en: {
-    signIn: "Sign in to iDoris",
+    signIn: "Sign in to {brand}",
     subtitle: "Sign in with an email code to continue to the app.",
     email: "Email address",
     send: "Send code",
@@ -135,15 +135,21 @@ function languageOf(request: Request): Language {
   return (request.headers.get("accept-language") ?? "").toLowerCase().startsWith("zh") ? "zh" : "en";
 }
 
-function page(language: Language, title: string, oauthQuery: string, content: string, script: string, managePasskeys = false): Response {
+/** The copy for one language with the deployment's brand name filled in. */
+function copyFor(language: Language, brand: string) {
+  const c = copy[language];
+  return { ...c, signIn: c.signIn.replace("{brand}", brand) };
+}
+
+function page(language: Language, title: string, oauthQuery: string, content: string, script: string, managePasskeys: boolean, brand: string): Response {
   const nonce = crypto.randomUUID();
-  const t = managePasskeys ? { ...copy[language], ...airAccountCopy[language] } : copy[language];
+  const t = managePasskeys ? { ...copyFor(language, brand), ...airAccountCopy[language] } : copyFor(language, brand);
   const html = `<!doctype html>
 <html lang="${language === "zh" ? "zh-CN" : "en"}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeHtml(title)} · iDoris</title>
+<title>${escapeHtml(title)} · ${escapeHtml(brand)}</title>
 <style nonce="${nonce}">
   :root{color-scheme:light;--bg:#f6f7f9;--fg:#1c1e21;--muted:#6b7280;--line:#e2e5ea;--card:#fff;--brand:#0b5fff}
   *{box-sizing:border-box}
@@ -177,7 +183,7 @@ function page(language: Language, title: string, oauthQuery: string, content: st
 </head>
 <body>
 <main class="card" data-oauth-query="${escapeHtml(oauthQuery)}">
-  <p class="brand">iDoris</p>
+  <p class="brand">${escapeHtml(brand)}</p>
   <h1>${escapeHtml(title)}</h1>
   ${content}
   <p id="status" role="status"></p>
@@ -253,9 +259,9 @@ ${script}
   });
 }
 
-export function signInPage(request: Request, airAccount: boolean): Response {
+export function signInPage(request: Request, airAccount: boolean, brand: string): Response {
   const language = languageOf(request);
-  const t = copy[language];
+  const t = copyFor(language, brand);
   const query = new URL(request.url).search.replace(/^\?/, "");
   return page(language, t.signIn, query, `
   <p class="sub">${t.subtitle}</p>
@@ -354,12 +360,12 @@ document.querySelector("#airaccount-login").addEventListener("click", async (eve
   }
 });
 ` : ``}
-`);
+`, false, brand);
 }
 
-export function consentPage(request: Request): Response {
+export function consentPage(request: Request, brand: string): Response {
   const language = languageOf(request);
-  const t = copy[language];
+  const t = copyFor(language, brand);
   const query = new URL(request.url).search.replace(/^\?/, "");
   return page(language, t.consent, query, `
   <dl>
@@ -397,7 +403,7 @@ document.querySelector("#consent").addEventListener("submit", async (event) => {
     event.submitter.disabled = false;
   }
 });
-`);
+`, false, brand);
 }
 
 /**
@@ -407,7 +413,7 @@ document.querySelector("#consent").addEventListener("submit", async (event) => {
  * register additionally requires a fresh one) — here a 401/403 just turns
  * into a sign-in link.
  */
-export function airAccountPage(request: Request): Response {
+export function airAccountPage(request: Request, brand: string): Response {
   const language = languageOf(request);
   const t = airAccountCopy[language];
   const query = new URL(request.url).search.replace(/^\?/, "");
@@ -472,5 +478,5 @@ bindButton.addEventListener("click", async () => {
   }
 });
 loadStatus();
-`, true);
+`, true, brand);
 }

@@ -210,6 +210,7 @@ try {
     rmSync(stateDir, { recursive: true, force: true });
     writeDevVars(BASE_AIR, "local", [
       "AIRACCOUNT=on",
+      "BRAND_NAME=AAStar",
       "AIRACCOUNT_RP_ID=localhost",
       `AIRACCOUNT_KMS_URL=${KMS_URL}`,
       `AIRACCOUNT_DEMO_REDIRECT_URIS=${BASE_AIR}/auth/callback`,
