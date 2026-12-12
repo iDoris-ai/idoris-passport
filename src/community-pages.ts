@@ -122,6 +122,18 @@ export function applyPage(language: Language, brand: string, user: { email: stri
     <h3>${t.history}</h3>${cards(rows.filter((row) => !open(row)))}`, postScript, false, brand, { logo: true, wide: true });
 }
 
+export function notAdminPage(language: Language, brand: string, email: string) {
+  const zh = language === "zh";
+  const body = `<p>${zh ? "当前登录的账号是" : "You are signed in as"} <strong>${escape(email)}</strong>${zh
+    ? "，它不是管理员账号。请退出后用管理员邮箱登录。" : ", which is not an admin account. Sign out and sign in with the admin email."}</p>
+    <button id="switch" type="button">${zh ? "退出并用管理员邮箱登录" : "Sign out and sign in as admin"}</button>`;
+  const script = `document.querySelector("#switch").addEventListener("click", async () => {
+  await fetch("/api/auth/sign-out", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => {});
+  window.location.assign("/sign-in?next=/admin/communities");
+});`;
+  return page(language, zh ? "需要管理员账号" : "Admin account required", "", body, script, false, brand, { logo: true });
+}
+
 export function adminPage(language: Language, brand: string, rows: Row[], q = "") {
   const t = copy[language];
   const content = rows.map((row) => {

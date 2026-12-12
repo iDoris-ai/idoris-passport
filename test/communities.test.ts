@@ -108,7 +108,12 @@ test("apply requires verified sign-in and same-origin bounded JSON; admin stays 
   const anonymous = await fetch(BASE + ADMIN, { redirect: "manual" });
   assert.equal(anonymous.status, 302);
   assert.equal(anonymous.headers.get("location"), "/sign-in?next=" + ADMIN);
-  assert.equal((await get(ADMIN, cookie)).status, 404);
+  const notAdmin = await get(ADMIN, cookie, "zh");
+  assert.equal(notAdmin.status, 200);
+  const notAdminHtml = await notAdmin.text();
+  assert.match(notAdminHtml, /visitor@example.com/);
+  assert.match(notAdminHtml, /退出并用管理员邮箱登录/);
+  assert.ok(!notAdminHtml.includes("communityApplication"));
   for (const who of ["", cookie]) {
     assert.equal((await post(ADMIN + "/unknown/approve", {}, who)).status, 404);
   }
@@ -121,7 +126,7 @@ test("apply requires verified sign-in and same-origin bounded JSON; admin stays 
   assert.match(await (await get("/apply", cookie)).text(), /Verify your email/);
   const unverified = await signIn("second-reviewer@example.com");
   localD1("UPDATE user SET emailVerified = 0 WHERE email = 'second-reviewer@example.com'");
-  assert.equal((await get(ADMIN, unverified)).status, 404);
+  assert.match(await (await get(ADMIN, unverified)).text(), /not an admin account/);
   assert.equal((await post(ADMIN + "/unknown/approve", {}, unverified)).status, 404);
 });
 

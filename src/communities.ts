@@ -3,7 +3,7 @@ import {
   approve, integrationPath, submit, trimmed, validateApplication,
   type Application, type Auth, type Fields,
 } from "./community-applications.ts";
-import { adminPage, applyPage } from "./community-pages.ts";
+import { adminPage, applyPage, notAdminPage } from "./community-pages.ts";
 import { sendResendEmail } from "./email/resend.ts";
 import { languageOf } from "./pages.ts";
 
@@ -73,6 +73,10 @@ export async function communities(request: Request, env: Env, auth: Auth): Promi
   const user = session?.user;
   if (!user && request.method === "GET" && pathname === ADMIN_PATH) {
     return new Response(null, { status: 302, headers: { location: "/sign-in?next=" + ADMIN_PATH } });
+  }
+  const isAdmin = !!user?.emailVerified && admins.includes(user.email.toLowerCase());
+  if (user && !isAdmin && request.method === "GET" && pathname === ADMIN_PATH) {
+    return notAdminPage(languageOf(request), brandName(env), user.email);
   }
   if (!applying && !withdraw && (!user?.emailVerified || !admins.includes(user.email.toLowerCase()))) return notFound();
 

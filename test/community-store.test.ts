@@ -62,7 +62,7 @@ test("missing admins hide review and failed mail does not roll back a submission
       redirectUris: ["https://garden.example/auth"], agree: true,
     }),
   });
-  assert.equal((await communities(new Request(origin + "/admin/communities"), env, auth)).status, 404);
+  assert.match(await (await communities(new Request(origin + "/admin/communities"), env, auth)).text(), /not an admin account/);
   assert.equal((await communities(request, env, auth)).status, 201);
   assert.equal(sqlite.prepare("SELECT status FROM communityApplication").get()?.status, "pending");
   assert.equal(warn.mock.callCount(), 1);
@@ -469,7 +469,9 @@ test("admin exact search finds an old approval by client or application ID", asy
     assert.match(html, /value="disable"/);
     assert.doesNotMatch(html, /<h3>Other/);
     assert.doesNotMatch(await (await request(admin + "?q=" + key.slice(1))).text(), /<article>/);
-    assert.equal((await request(admin + "?q=" + key, undefined, user)).status, 404);
+    const denied = await (await request(admin + "?q=" + key, undefined, user)).text();
+    assert.match(denied, /not an admin account|不是管理员账号/);
+    assert.doesNotMatch(denied, /<article>|value="disable"/);
   }
 });
 
