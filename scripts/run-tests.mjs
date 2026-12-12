@@ -4,6 +4,8 @@
 // Phase 1: ENVIRONMENT=local  -> test/e2e.test.ts (relaxed rate limits).
 // Phase 2: ENVIRONMENT=production -> test/rate-limit.test.ts (strict limits,
 //          verifies OTP sending returns 429 over the limit).
+// Phase 3: ENVIRONMENT=local + AIRACCOUNT=on, rpId localhost, against a
+//          loopback fake KMS -> test/airaccount.test.ts.
 import { createServer } from "node:http";
 import { writeFileSync, rmSync } from "node:fs";
 import { spawn } from "node:child_process";
@@ -19,8 +21,12 @@ const stateDir = join(root, ".wrangler", "state");
 rmSync(stateDir, { recursive: true, force: true });
 const PORT = Number(process.env.TEST_PORT ?? 8787);
 const PORT_PROD = Number(process.env.TEST_PORT_PROD ?? 8788);
+const PORT_AIR = Number(process.env.TEST_PORT_AIR ?? 8789);
 const BASE = `http://127.0.0.1:${PORT}`;
 const BASE_PROD = `http://127.0.0.1:${PORT_PROD}`;
+// WebAuthn rpId cannot be an IP, so the AirAccount phase must use the
+// hostname localhost end to end (BETTER_AUTH_URL included).
+const BASE_AIR = `http://localhost:${PORT_AIR}`;
 
 // --- loopback mail capture (stands in for api.resend.com) -------------------
 const mails = [];
@@ -48,8 +54,65 @@ await new Promise((resolve) => mailServer.listen(0, "127.0.0.1", resolve));
 const MAIL_PORT = mailServer.address().port;
 const MAIL_URL = `http://127.0.0.1:${MAIL_PORT}`;
 
+// --- loopback fake KMS (stands in for kms.aastar.io in phase 3) --------------
+// Implements the contract of @aastar/better-auth-airaccount's KMS calls
+// (see test/fake-kms.ts in the plugin repo): POST /BeginRegistration returns
+// { ChallengeId, Options } with a valid PublicKeyCredentialCreationOptionsJSON
+// (rp.id = localhost, random base64url user.id and challenge), POST
+// /CompleteRegistration checks the ChallengeId and returns
+// { KeyId, CredentialId, Status: "pending" }.
+const kmsChallenges = new Map();
+const kmsServer = createServer((req, res) => {
+  const json = (status, obj) => {
+    res.writeHead(status, { "Content-Type": "application/json" });
+    res.end(JSON.stringify(obj));
+  };
+  if (req.method !== "POST") return json(405, { error: "method not allowed" });
+  let body = "";
+  req.on("data", (c) => (body += c));
+  req.on("end", () => {
+    let parsed;
+    try { parsed = JSON.parse(body); } catch { return json(400, { error: "invalid json" }); }
+    if (req.url === "/BeginRegistration") {
+      const challenge = randomBytes(32).toString("base64url");
+      const challengeId = randomBytes(16).toString("base64url");
+      kmsChallenges.set(challengeId, challenge);
+      return json(200, {
+        ChallengeId: challengeId,
+        Options: {
+          rp: { id: "localhost", name: "AirAccount" },
+          user: {
+            id: randomBytes(16).toString("base64url"),
+            name: typeof parsed.UserName === "string" ? parsed.UserName : "user",
+            displayName: typeof parsed.UserDisplayName === "string" ? parsed.UserDisplayName : "user",
+          },
+          challenge,
+          pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+          timeout: 60000,
+          attestation: "none",
+          authenticatorSelection: { residentKey: "required", requireResidentKey: true, userVerification: "required" },
+        },
+      });
+    }
+    if (req.url === "/CompleteRegistration") {
+      if (typeof parsed.ChallengeId !== "string" || !kmsChallenges.has(parsed.ChallengeId)) {
+        return json(400, { error: "unknown challenge" });
+      }
+      kmsChallenges.delete(parsed.ChallengeId);
+      return json(200, {
+        KeyId: `key-${randomBytes(8).toString("base64url")}`,
+        CredentialId: parsed.Credential?.id,
+        Status: "pending",
+      });
+    }
+    return json(404, { error: "not found" });
+  });
+});
+await new Promise((resolve) => kmsServer.listen(0, "127.0.0.1", resolve));
+const KMS_URL = `http://localhost:${kmsServer.address().port}`;
+
 // --- .dev.vars for the local runs (gitignored) ------------------------------
-function writeDevVars(base, environment) {
+function writeDevVars(base, environment, extra = []) {
   writeFileSync(join(root, ".dev.vars"), [
     `BETTER_AUTH_URL=${base}`,
     `BETTER_AUTH_SECRET=${randomBytes(32).toString("hex")}`,
@@ -59,6 +122,7 @@ function writeDevVars(base, environment) {
     `ENVIRONMENT=${environment}`,
     // Exercises the multi-value form: the production default plus a loopback http callback.
     `COMMUNITY_TOWN_REDIRECT_URIS=https://town.aastar.io/auth/callback,http://127.0.0.1:5173/auth/callback`,
+    ...extra,
     "",
   ].join("\n"));
 }
@@ -75,12 +139,14 @@ function run(cmd, args, opts = {}) {
 
 const wranglerEnv = { ...process.env, CI: "1", BETTER_AUTH_TELEMETRY: "0" };
 
-async function startWrangler(port) {
+async function startWrangler(port, upstreamHost = "127.0.0.1") {
   // wrangler.jsonc has a custom-domain route, and `wrangler dev` then rewrites
   // the Host/Origin of every request to that domain, which Better Auth's
   // origin check rejects (INVALID_ORIGIN) against the local BETTER_AUTH_URL.
-  // --local-upstream pins the upstream host to the local address instead.
-  const wrangler = spawn("pnpm", ["wrangler", "dev", "--ip", "127.0.0.1", "--port", String(port), "--local-upstream", `127.0.0.1:${port}`], {
+  // --local-upstream pins the upstream host instead; it must match
+  // BETTER_AUTH_URL's host (phase 3 uses localhost because the WebAuthn rpId
+  // cannot be an IP).
+  const wrangler = spawn("pnpm", ["wrangler", "dev", "--ip", "127.0.0.1", "--port", String(port), "--local-upstream", `${upstreamHost}:${port}`], {
     cwd: root, env: wranglerEnv, stdio: ["ignore", "pipe", "pipe"],
   });
   wrangler.stdout.on("data", (c) => process.stdout.write(`[wrangler:${port}] ${c}`));
@@ -137,11 +203,31 @@ try {
     exitCode = await runTests("test/rate-limit.test.ts", BASE_PROD);
     wrangler.kill("SIGTERM");
   }
+
+  // --- phase 3: AIRACCOUNT=on against the loopback fake KMS -----------------
+  if (exitCode === 0) {
+    console.log("[run-tests] phase 3 (AIRACCOUNT=on): resetting state and applying migrations...");
+    rmSync(stateDir, { recursive: true, force: true });
+    writeDevVars(BASE_AIR, "local", [
+      "AIRACCOUNT=on",
+      "AIRACCOUNT_RP_ID=localhost",
+      `AIRACCOUNT_KMS_URL=${KMS_URL}`,
+      `AIRACCOUNT_DEMO_REDIRECT_URIS=${BASE_AIR}/auth/callback`,
+    ]);
+    await run("pnpm", ["wrangler", "d1", "migrations", "apply", "idoris-passport", "--local"], { env: wranglerEnv });
+
+    console.log(`[run-tests] phase 3: starting wrangler dev on ${BASE_AIR} (fake KMS on ${KMS_URL})...`);
+    wrangler = await startWrangler(PORT_AIR, "localhost");
+    console.log("[run-tests] phase 3: server ready, running airaccount tests...");
+    exitCode = await runTests("test/airaccount.test.ts", BASE_AIR);
+    wrangler.kill("SIGTERM");
+  }
 } catch (error) {
   console.error(error);
   exitCode = 1;
 } finally {
   mailServer.close();
+  kmsServer.close();
   rmSync(join(root, ".dev.vars"), { force: true });
 }
 process.exit(exitCode);

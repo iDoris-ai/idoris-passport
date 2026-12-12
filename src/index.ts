@@ -1,5 +1,5 @@
-import { AUTH_PATH, createAuth, type Env } from "./auth.ts";
-import { consentPage, signInPage } from "./pages.ts";
+import { AUTH_PATH, airAccountEnabled, createAuth, type Env } from "./auth.ts";
+import { airAccountPage, consentPage, signInPage } from "./pages.ts";
 
 export default {
   async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
@@ -8,7 +8,11 @@ export default {
     // whole lifetime.
     const auth = createAuth(env);
     const url = new URL(request.url);
-    if (url.pathname === "/sign-in") return signInPage(request);
+    // The AirAccount surfaces exist only while AIRACCOUNT=on; with the switch
+    // off (or unset) they 404 exactly as before.
+    const airaccount = airAccountEnabled(env);
+    if (url.pathname === "/sign-in") return signInPage(request, airaccount);
+    if (url.pathname === "/airaccount" && airaccount) return airAccountPage(request);
     if (url.pathname === "/consent") return consentPage(request);
     // The oauth-provider plugin serves the issuer metadata from its onRequest
     // hook at the issuer root (issuer has no path), not under basePath.

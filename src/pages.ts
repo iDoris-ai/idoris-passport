@@ -51,19 +51,93 @@ const copy = {
   },
 } as const;
 
+const airAccountCopy = {
+  zh: {
+    airAccountLogin: "用 AirAccount 登录",
+    orDivider: "或",
+    airAccountTitle: "AirAccount",
+    airAccountSubtitle: "绑定或查看你的 AirAccount Passkey。",
+    boundPasskeys: "已绑定的 Passkey",
+    noPasskeys: "还没有绑定 AirAccount",
+    bind: "绑定 AirAccount Passkey",
+    boundOk: "绑定成功",
+    needLogin: "需要登录后才能管理 AirAccount",
+    relogin: "去登录",
+    sessionStale: "会话已不够新鲜，请重新登录后再绑定",
+  },
+  en: {
+    airAccountLogin: "Sign in with AirAccount",
+    orDivider: "or",
+    airAccountTitle: "AirAccount",
+    airAccountSubtitle: "Bind or view your AirAccount passkey.",
+    boundPasskeys: "Bound passkeys",
+    noPasskeys: "No AirAccount bound yet",
+    bind: "Bind an AirAccount passkey",
+    boundOk: "Passkey bound",
+    needLogin: "Sign in to manage your AirAccount",
+    relogin: "Go to sign in",
+    sessionStale: "Your session is no longer fresh; please sign in again",
+  },
+} as const;
+
 export function escapeHtml(value: string): string {
   return value
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
+// Inlined WebAuthn helpers for the AirAccount ceremonies: hand-written base64url
+// <-> ArrayBuffer conversion and PublicKeyCredential (de)serialization, so the
+// pages need no bundler and no external resources (the CSP only allows the
+// nonce'd inline script). Only embedded when AIRACCOUNT=on.
+const WEBAUTHN_HELPERS = `
+function b64urlToBuffer(value) {
+  const b64 = value.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (value.length % 4)) % 4);
+  const raw = atob(b64);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out.buffer;
+}
+function bufferToB64url(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let raw = "";
+  for (const byte of bytes) raw += String.fromCharCode(byte);
+  return btoa(raw).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/, "");
+}
+function publicKeyOptionsToNative(options) {
+  options.challenge = b64urlToBuffer(options.challenge);
+  if (options.user) options.user.id = b64urlToBuffer(options.user.id);
+  for (const list of [options.allowCredentials, options.excludeCredentials]) {
+    for (const credential of list ?? []) credential.id = b64urlToBuffer(credential.id);
+  }
+  return options;
+}
+function publicKeyCredentialToJson(credential) {
+  const response = credential.response;
+  const inner = { clientDataJSON: bufferToB64url(response.clientDataJSON) };
+  if (response.attestationObject !== undefined) inner.attestationObject = bufferToB64url(response.attestationObject);
+  if (response.authenticatorData !== undefined) inner.authenticatorData = bufferToB64url(response.authenticatorData);
+  if (response.signature !== undefined) inner.signature = bufferToB64url(response.signature);
+  if (response.userHandle !== undefined && response.userHandle !== null) inner.userHandle = bufferToB64url(response.userHandle);
+  if (response.transports !== undefined) inner.transports = response.transports;
+  return {
+    id: credential.id,
+    rawId: bufferToB64url(credential.rawId),
+    type: credential.type,
+    ...(credential.authenticatorAttachment ? { authenticatorAttachment: credential.authenticatorAttachment } : {}),
+    clientExtensionResults: credential.getClientExtensionResults(),
+    response: inner,
+  };
+}
+`;
+
 function languageOf(request: Request): Language {
   return (request.headers.get("accept-language") ?? "").toLowerCase().startsWith("zh") ? "zh" : "en";
 }
 
-function page(language: Language, title: string, oauthQuery: string, content: string, script: string): Response {
+function page(language: Language, title: string, oauthQuery: string, content: string, script: string, managePasskeys = false): Response {
   const nonce = crypto.randomUUID();
-  const t = copy[language];
+  const t = managePasskeys ? { ...copy[language], ...airAccountCopy[language] } : copy[language];
   const html = `<!doctype html>
 <html lang="${language === "zh" ? "zh-CN" : "en"}">
 <head>
@@ -129,7 +203,9 @@ async function api(path, body) {
   const response = await fetch(${JSON.stringify("/api/auth")} + path, options);
   if (!response.ok) {
     const payload = await response.json().catch(() => ({}));
-    throw new FeedbackError(response.status === 429 ? t.rateLimited : (t.failed + (payload?.code ? " (" + payload.code + ")" : "")));
+    ${managePasskeys ? "const error =" : "throw"} new FeedbackError(response.status === 429 ? t.rateLimited : (t.failed + (payload?.code ? " (" + payload.code + ")" : "")));${managePasskeys ? `
+    error.status = response.status;
+    throw error;` : ""}
   }
   return response.json();
 }
@@ -177,7 +253,7 @@ ${script}
   });
 }
 
-export function signInPage(request: Request): Response {
+export function signInPage(request: Request, airAccount: boolean): Response {
   const language = languageOf(request);
   const t = copy[language];
   const query = new URL(request.url).search.replace(/^\?/, "");
@@ -192,7 +268,9 @@ export function signInPage(request: Request): Response {
     <input id="code" class="otp" inputmode="numeric" autocomplete="one-time-code" placeholder="000000" pattern="[0-9]{6}" maxlength="6" required>
     <button id="verify" type="submit">${t.confirm}</button>
     <p class="center"><button id="resend" type="button" class="link">${t.resend}</button></p>
-  </form>`, `
+  </form>${airAccount ? `
+  <p class="center">${airAccountCopy[language].orDivider}</p>
+  <button id="airaccount-login" type="button" class="secondary">${airAccountCopy[language].airAccountLogin}</button>` : ``}`, `
 const requestForm = document.querySelector("#request-code");
 const verifyForm = document.querySelector("#verify-code");
 const emailInput = document.querySelector("#email");
@@ -253,7 +331,29 @@ verifyForm.addEventListener("submit", async (event) => {
   } finally {
     verifyButton.disabled = false;
   }
+});${airAccount ? `
+${WEBAUTHN_HELPERS}
+document.querySelector("#airaccount-login").addEventListener("click", async (event) => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    const { challengeId, options } = await api("/airaccount/sign-in/options", {});
+    const credential = await navigator.credentials.get({ publicKey: publicKeyOptionsToNative(options) });
+    const result = await api("/airaccount/sign-in/verify", {
+      challengeId,
+      response: publicKeyCredentialToJson(credential),
+      ...(oauthQuery ? { oauth_query: oauthQuery } : {}),
+    });
+    // Like the email-otp sign-in: with a signed OAuth request the answer is
+    // the next step (consent page or app callback), followed right away.
+    if (!followRedirect(result)) showStatus(t.signedIn);
+  } catch (error) {
+    showStatus(error instanceof FeedbackError ? error.message : t.failed, "error");
+  } finally {
+    button.disabled = false;
+  }
 });
+` : ``}
 `);
 }
 
@@ -298,4 +398,79 @@ document.querySelector("#consent").addEventListener("submit", async (event) => {
   }
 });
 `);
+}
+
+/**
+ * The /airaccount page (only served while AIRACCOUNT=on): lists the signed-in
+ * user's bound AirAccount passkeys and offers to bind a new one. Authentication
+ * itself is enforced by the API (status / register endpoints require a session;
+ * register additionally requires a fresh one) — here a 401/403 just turns
+ * into a sign-in link.
+ */
+export function airAccountPage(request: Request): Response {
+  const language = languageOf(request);
+  const t = airAccountCopy[language];
+  const query = new URL(request.url).search.replace(/^\?/, "");
+  return page(language, t.airAccountTitle, query, `
+  <p class="sub">${t.airAccountSubtitle}</p>
+  <p id="no-passkeys" class="sent-to" hidden>${t.noPasskeys}</p>
+  <dl id="passkeys"></dl>
+  <button id="bind" type="submit">${t.bind}</button>
+  <p class="center" id="login-row" hidden>
+    <span id="login-note">${t.needLogin}</span>
+    <a href="/sign-in" id="login-link">${t.relogin}</a>
+  </p>`, `
+${WEBAUTHN_HELPERS}
+const bindButton = document.querySelector("#bind");
+const passkeysList = document.querySelector("#passkeys");
+const noPasskeys = document.querySelector("#no-passkeys");
+const loginRow = document.querySelector("#login-row");
+const loginNote = document.querySelector("#login-note");
+function showLoginPrompt(stale) {
+  loginNote.textContent = stale ? t.sessionStale : t.needLogin;
+  loginRow.hidden = false;
+  bindButton.hidden = true;
+  noPasskeys.hidden = true;
+  passkeysList.hidden = true;
+}
+async function loadStatus() {
+  try {
+    const status = await api("/airaccount/status");
+    const passkeys = status?.passkeys ?? [];
+    passkeysList.replaceChildren(...passkeys.map((passkey) => {
+      const dt = document.createElement("dt");
+      dt.textContent = "${t.boundPasskeys}";
+      const dd = document.createElement("dd");
+      dd.textContent = passkey.credentialId.slice(0, 16) + "… (kms: " + passkey.kmsKeyId + ")";
+      const fragment = document.createDocumentFragment();
+      fragment.append(dt, dd);
+      return fragment;
+    }));
+    noPasskeys.hidden = passkeys.length > 0;
+    passkeysList.hidden = passkeys.length === 0;
+  } catch (error) {
+    if (error instanceof FeedbackError && (error.status === 401 || error.status === 403)) showLoginPrompt(false);
+    else showStatus(error instanceof FeedbackError ? error.message : t.failed, "error");
+  }
+}
+bindButton.addEventListener("click", async () => {
+  bindButton.disabled = true;
+  try {
+    const { challengeId, options } = await api("/airaccount/register/options", {});
+    const credential = await navigator.credentials.create({ publicKey: publicKeyOptionsToNative(options) });
+    await api("/airaccount/register/verify", {
+      challengeId,
+      response: publicKeyCredentialToJson(credential),
+    });
+    showStatus(t.boundOk);
+    await loadStatus();
+  } catch (error) {
+    if (error instanceof FeedbackError && (error.status === 401 || error.status === 403)) showLoginPrompt(true);
+    else showStatus(error instanceof FeedbackError ? error.message : t.failed, "error");
+  } finally {
+    bindButton.disabled = false;
+  }
+});
+loadStatus();
+`, true);
 }
