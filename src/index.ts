@@ -1,4 +1,4 @@
-import { AUTH_PATH, airAccountEnabled, createAuth, type Env } from "./auth.ts";
+import { AUTH_PATH, airAccountEnabled, brandName, createAuth, type Env } from "./auth.ts";
 import { airAccountPage, consentPage, signInPage } from "./pages.ts";
 
 export default {
@@ -11,9 +11,10 @@ export default {
     // The AirAccount surfaces exist only while AIRACCOUNT=on; with the switch
     // off (or unset) they 404 exactly as before.
     const airaccount = airAccountEnabled(env);
-    if (url.pathname === "/sign-in") return signInPage(request, airaccount);
-    if (url.pathname === "/airaccount" && airaccount) return airAccountPage(request);
-    if (url.pathname === "/consent") return consentPage(request);
+    const brand = brandName(env);
+    if (url.pathname === "/sign-in") return signInPage(request, airaccount, brand);
+    if (url.pathname === "/airaccount" && airaccount) return airAccountPage(request, brand);
+    if (url.pathname === "/consent") return consentPage(request, brand);
     // The oauth-provider plugin serves the issuer metadata from its onRequest
     // hook at the issuer root (issuer has no path), not under basePath.
     if (url.pathname === "/.well-known/openid-configuration" ||
