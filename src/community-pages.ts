@@ -12,7 +12,9 @@ const copy = {
     name: "社区名称", description: "社区介绍", site: "官网", logo: "Logo 地址（可选）",
     callbacks: "回调地址", lines: "1–5 个，每行一个", contact: "联系邮箱",
     listing: "在首页「在用的站点」展示", agree: "只在获得用户同意后使用钱包地址；不得冒充 AAStar。",
-    submit: "提交申请", steps: "去首页生成集成提示词",
+    submit: "提交申请", done: "申请已提交", another: "再提交一个申请",
+    doneBody: "我们会人工审核。确认邮件已发到下面的联系邮箱，审核结果也会发到这个邮箱；进度可以在下方「我的申请」查看。",
+    steps: "去首页生成集成提示词",
     hint: `Better Auth 站点默认使用 ${CALLBACK_PATH}，其他框架可忽略此提示。`,
     provisioning: "开通中", retry: "重试开通", withdraw: "撤回", withdrawn: "已撤回", expired: "已过期",
     pending: "待审核", approved: "已通过", rejected: "已拒绝", disabled: "已停用",
@@ -28,7 +30,9 @@ const copy = {
     name: "Community name", description: "Community description", site: "Website", logo: "Logo URL (optional)",
     callbacks: "Redirect URIs", lines: "1–5, one per line", contact: "Contact email",
     listing: "Show this site on the homepage", agree: "I’ll use wallet addresses only with user consent and won’t impersonate AAStar.",
-    submit: "Submit application", steps: "Generate an integration prompt on the homepage",
+    submit: "Submit application", done: "Application submitted", another: "Submit another application",
+    doneBody: "We review every application by hand. A confirmation went to the contact email below, and the decision will go there too. Track progress under “My applications” below.",
+    steps: "Generate an integration prompt on the homepage",
     hint: `Better Auth uses ${CALLBACK_PATH} by default. Other frameworks can ignore this hint.`,
     provisioning: "Provisioning", retry: "Retry provisioning", withdraw: "Withdraw", withdrawn: "Withdrawn", expired: "Expired",
     pending: "Pending", approved: "Approved", rejected: "Rejected", disabled: "Disabled",
@@ -71,7 +75,7 @@ document.querySelectorAll("form").forEach((form) => form.addEventListener("submi
     const response = await fetch(path, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
     });
-    if (response.ok) return window.location.reload();
+    if (response.ok) return path === "/apply" ? window.location.assign("/apply?submitted=1") : window.location.reload();
     const payload = await response.json().catch(() => ({}));
     feedback.textContent = payload.error || t.failed;
   } catch {
@@ -88,7 +92,7 @@ function summary(row: Row, t: typeof copy.en) {
     ${row.status === "approved" && row.clientId ? `<p>client_id <code>${escape(row.clientId)}</code></p>` : ""}`;
 }
 
-export function applyPage(language: Language, brand: string, user: { email: string; emailVerified: boolean } | undefined, rows: Row[]) {
+export function applyPage(language: Language, brand: string, user: { email: string; emailVerified: boolean } | undefined, rows: Row[], submitted = false) {
   const t = copy[language];
   if (!user) return page(language, t.title, "", `
     <p>${t.intro}</p><a class="primary" href="/sign-in?next=/apply">${t.login}</a>`, "", false, brand, { logo: true });
@@ -111,10 +115,23 @@ export function applyPage(language: Language, brand: string, user: { email: stri
     </article>`).join("") || t.empty;
   return page(language, t.title, "", `
     <p class="sub">${t.contact} · ${escape(user.email)}</p>
-    ${user.emailVerified ? form : `<p>${t.verify}</p>`}
+    ${!user.emailVerified ? `<p>${t.verify}</p>` : submitted && rows.some(open)
+      ? `<article><h2>✓ ${t.done}</h2><p>${t.doneBody}</p><a href="/apply">${t.another}</a></article>` : form}
     <h2>${t.mine}</h2>
     <h3>${t.open}</h3>${cards(rows.filter(open))}
     <h3>${t.history}</h3>${cards(rows.filter((row) => !open(row)))}`, postScript, false, brand, { logo: true, wide: true });
+}
+
+export function notAdminPage(language: Language, brand: string, email: string) {
+  const zh = language === "zh";
+  const body = `<p>${zh ? "当前登录的账号是" : "You are signed in as"} <strong>${escape(email)}</strong>${zh
+    ? "，它不是管理员账号。请退出后用管理员邮箱登录。" : ", which is not an admin account. Sign out and sign in with the admin email."}</p>
+    <button id="switch" type="button">${zh ? "退出并用管理员邮箱登录" : "Sign out and sign in as admin"}</button>`;
+  const script = `document.querySelector("#switch").addEventListener("click", async () => {
+  await fetch("/api/auth/sign-out", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => {});
+  window.location.assign("/sign-in?next=/admin/communities");
+});`;
+  return page(language, zh ? "需要管理员账号" : "Admin account required", "", body, script, false, brand, { logo: true });
 }
 
 export function adminPage(language: Language, brand: string, rows: Row[], q = "") {

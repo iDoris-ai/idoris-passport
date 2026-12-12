@@ -105,8 +105,16 @@ test("apply requires verified sign-in and same-origin bounded JSON; admin stays 
   assert.match(page.headers.get("content-security-policy")!, /img-src 'self'/);
   assert.equal((await post("/apply", application)).status, 401);
   const cookie = await signIn("visitor@example.com");
+  const anonymous = await fetch(BASE + ADMIN, { redirect: "manual" });
+  assert.equal(anonymous.status, 302);
+  assert.equal(anonymous.headers.get("location"), "/sign-in?next=" + ADMIN);
+  const notAdmin = await get(ADMIN, cookie, "zh");
+  assert.equal(notAdmin.status, 200);
+  const notAdminHtml = await notAdmin.text();
+  assert.match(notAdminHtml, /visitor@example.com/);
+  assert.match(notAdminHtml, /退出并用管理员邮箱登录/);
+  assert.ok(!notAdminHtml.includes("communityApplication"));
   for (const who of ["", cookie]) {
-    assert.equal((await get(ADMIN, who)).status, 404);
     assert.equal((await post(ADMIN + "/unknown/approve", {}, who)).status, 404);
   }
   assert.equal((await post("/apply", application, cookie, "https://evil.example")).status, 403);
@@ -118,7 +126,7 @@ test("apply requires verified sign-in and same-origin bounded JSON; admin stays 
   assert.match(await (await get("/apply", cookie)).text(), /Verify your email/);
   const unverified = await signIn("second-reviewer@example.com");
   localD1("UPDATE user SET emailVerified = 0 WHERE email = 'second-reviewer@example.com'");
-  assert.equal((await get(ADMIN, unverified)).status, 404);
+  assert.match(await (await get(ADMIN, unverified)).text(), /not an admin account/);
   assert.equal((await post(ADMIN + "/unknown/approve", {}, unverified)).status, 404);
 });
 
@@ -147,6 +155,10 @@ test("application fields, terms and callbacks are validated before insertion", a
     assert.equal((await post("/apply", { ...application, ...invalid }, cookie)).status, 400, JSON.stringify(invalid));
   }
   await apply(cookie, { websiteUrl: "https://fields.example.org", redirectUris: "http://127.0.0.1:9000/callback\n" + callback, logoUrl: "" });
+  const done = await (await get("/apply?submitted=1", cookie)).text();
+  assert.match(done, /Application submitted/);
+  assert.ok(!done.includes('name="communityName"'));
+  assert.match(await (await get("/apply", cookie)).text(), /name="communityName"/);
 });
 
 test("approval claims once, sends mail, provisions PKCE OAuth, lists the site and supports disable", async () => {
