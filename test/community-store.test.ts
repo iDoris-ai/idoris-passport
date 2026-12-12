@@ -220,6 +220,55 @@ async function signIn(auth: Auth, mail: string[], email: string) {
   return cookie;
 }
 
+test("homepage verifies active community and first-party clients and ignores forged callbacks", async (t) => {
+  const { env, apply, request, read, sqlite, auth } = reviewFixture(t);
+  async function home(client_id: string) {
+    const params = new URLSearchParams({ client_id, site: "https://untrusted.example", callback: "https://forged.example/cb" });
+    const response = await worker.fetch(new Request(origin + "/?" + params, {
+      headers: { "Accept-Language": "zh" },
+    }), env, {} as ExecutionContext);
+    const html = await response.text();
+    assert.doesNotMatch(html, /forged\.example/);
+    return html;
+  }
+  async function unverified(id: string) {
+    const html = await home(id);
+    assert.match(html, /id="verification"[^>]*>未核验，请确认 client_id 来自审核通过邮件/);
+    assert.match(html, /id="step-tab-2"[^>]*aria-selected="false"/);
+    assert.match(html, /data-step-panel\]"\)\], undefined,\s*0\);/);
+    assert.match(html, /value="https:\/\/untrusted\.example"/);
+    assert.doesNotMatch(html, /login\.garden\.example/);
+  }
+  await unverified("abc");
+  const path = admin + "/" + await apply();
+  assert.equal((await request(path + "/approve", {})).status, 200);
+  const clientId = read().clientId!;
+  const html = await home(clientId);
+  assert.match(html, /class="badge">已核验/);
+  assert.match(html, /id="step-tab-2"[^>]*aria-selected="true"/);
+  assert.match(html, /data-step-panel\]"\)\], undefined,\s*1\);/);
+  assert.doesNotMatch(html, /untrusted\.example/);
+  assert.ok(html.includes('value="' + application.websiteUrl + '"'));
+  assert.ok(html.includes(callback.replace("&", "&amp;")));
+  sqlite.exec("UPDATE communityApplication SET status='provisioning'");
+  await unverified(clientId);
+  sqlite.exec("UPDATE communityApplication SET status='approved'");
+  assert.equal((await request(path + "/disable", {})).status, 200);
+  await unverified(clientId);
+
+  const demo = "airaccount-demo-web";
+  const redirect_uri = "https://demo.aastar.io/api/auth/callback/airaccount";
+  await oauth(auth, "oauth2/authorize?" + new URLSearchParams({
+    client_id: demo, redirect_uri, response_type: "code", scope: "openid wallet", state: "demo",
+    code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", code_challenge_method: "S256",
+  }));
+  const firstParty = await home(demo);
+  assert.match(firstParty, /class="badge">已核验/);
+  assert.match(firstParty, /value="https:\/\/demo\.aastar\.io"/);
+  assert.ok(firstParty.includes(redirect_uri));
+  assert.doesNotMatch(firstParty, /untrusted\.example/);
+});
+
 test("public-client hides the applicant email from another ordinary account", async (t) => {
   const { apply, request, auth, sqlite, read, mail } = reviewFixture(t);
   const id = await apply();

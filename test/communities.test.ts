@@ -210,8 +210,10 @@ test("approval claims once, sends mail, provisions PKCE OAuth, lists the site an
   const bad = await authorize(clientId, "https://elsewhere.example.org/callback");
   assert.notEqual(bad.pathname, "/sign-in");
   assert.ok(bad.searchParams.has("error"));
+  assert.match(await (await get("/")).text(), /The Orchard/);
   assert.equal((await post(path + "/disable", {}, admin)).status, 200);
   assert.match(await (await get("/apply", applicant, "zh")).text(), /已停用/);
+  assert.doesNotMatch(await (await get("/")).text(), /The Orchard/);
   assert.notEqual((await authorize(clientId, callback)).pathname, "/sign-in");
 });
 
