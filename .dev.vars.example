@@ -17,3 +17,15 @@ RESEND_API_KEY=re_xxxxxxxx
 # fails at startup). Default: dev.pilothouse.passport:/callback
 # Local preview builds use: PILOTHOUSE_REDIRECT_URI=dev.pilothouse.preview:/callback
 # PILOTHOUSE_REDIRECT_URI=dev.pilothouse.passport:/callback
+
+# --- AirAccount passkey sign-in (everything below is inert unless AIRACCOUNT=on) ---
+# AIRACCOUNT=on
+# WebAuthn rpId; production keeps the default aastar.io, local tests use localhost.
+# AIRACCOUNT_RP_ID=localhost
+# KMS base URL; default https://kms.aastar.io. Local tests point it at a loopback fake KMS.
+# AIRACCOUNT_KMS_URL=https://kms.aastar.io
+# Optional x-api-key sent to the KMS (a secret: set it via wrangler secret, not vars, in prod).
+# AIRACCOUNT_KMS_API_KEY=
+# Web callbacks of the airaccount-demo-web first-party client (comma separated,
+# same rules as COMMUNITY_TOWN_REDIRECT_URIS). Only read when AIRACCOUNT=on.
+# AIRACCOUNT_DEMO_REDIRECT_URIS=https://demo.aastar.io/api/auth/callback/airaccount

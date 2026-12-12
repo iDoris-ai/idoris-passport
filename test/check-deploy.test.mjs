@@ -1,0 +1,88 @@
+// Runs scripts/check-deploy.mjs against temporary wrangler.jsonc files: the
+// script reads the config next to its own directory, so each case copies it
+// into a fresh temp tree instead of touching the real config.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const script = join(dirname(fileURLToPath(import.meta.url)), "..", "scripts", "check-deploy.mjs");
+const IDORIS = "e6ec9f9a-d96d-4767-b950-a2ae8f12895a";
+const AASTAR = "1b2c3d4e-5f60-4718-8293-a4b5c6d7e8f9";
+const ZERO = "00000000-0000-0000-0000-000000000000";
+
+function config({ aastarId = AASTAR, aastar = {}, topVars = {} } = {}) {
+  return {
+    name: "idoris-passport",
+    d1_databases: [{ binding: "DB", database_name: "idoris-passport", database_id: IDORIS }],
+    vars: { BETTER_AUTH_URL: "https://passport.idoris.ai", ...topVars },
+    env: {
+      aastar: {
+        name: "aastar-passport",
+        d1_databases: [{ binding: "DB", database_name: "aastar-passport", database_id: aastarId }],
+        vars: { BETTER_AUTH_URL: "https://passport.aastar.io", AIRACCOUNT: "on" },
+        ...aastar,
+      },
+    },
+  };
+}
+
+function run(cfg, args = [], env = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "check-deploy-"));
+  try {
+    mkdirSync(join(dir, "scripts"));
+    copyFileSync(script, join(dir, "scripts", "check-deploy.mjs"));
+    writeFileSync(join(dir, "wrangler.jsonc"), JSON.stringify(cfg));
+    const childEnv = { ...process.env, ...env };
+    if (!("CLOUDFLARE_ENV" in env)) delete childEnv.CLOUDFLARE_ENV;
+    delete childEnv.BETTER_AUTH_SECRET;
+    const result = spawnSync(process.execPath, [join(dir, "scripts", "check-deploy.mjs"), ...args], { env: childEnv, encoding: "utf8" });
+    return { code: result.status, out: `${result.stdout}${result.stderr}` };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("both targets pass with distinct real D1 ids", () => {
+  assert.equal(run(config(), ["--env", ""]).code, 0);
+  assert.equal(run(config(), ["--env", "aastar"]).code, 0);
+});
+
+test("the aastar placeholder D1 id is refused", () => {
+  const r = run(config({ aastarId: ZERO }), ["--env", "aastar"]);
+  assert.equal(r.code, 1);
+  assert.match(r.out, /valid non-zero UUID/);
+});
+
+test("aastar may not reuse the idoris D1", () => {
+  const r = run(config({ aastarId: IDORIS }), ["--env", "aastar"]);
+  assert.equal(r.code, 1);
+  assert.match(r.out, /different DB database_id/);
+});
+
+test("aastar must keep its worker name, issuer and switch", () => {
+  assert.match(run(config({ aastar: { name: "idoris-passport" } }), ["--env", "aastar"]).out, /aastar-passport/);
+  assert.match(run(config({ aastar: { vars: { BETTER_AUTH_URL: "https://passport.idoris.ai", AIRACCOUNT: "on" } } }), ["--env", "aastar"]).out, /passport\.aastar\.io/);
+  assert.match(run(config({ aastar: { vars: { BETTER_AUTH_URL: "https://passport.aastar.io" } } }), ["--env", "aastar"]).out, /AIRACCOUNT must be on/);
+});
+
+test("CLOUDFLARE_ENV that conflicts with --env is refused", () => {
+  const r = run(config(), ["--env", ""], { CLOUDFLARE_ENV: "aastar" });
+  assert.equal(r.code, 1);
+  assert.match(r.out, /conflicts/);
+});
+
+test("an inherited CLOUDFLARE_ENV is checked as that target", () => {
+  const r = run(config({ aastarId: ZERO }), [], { CLOUDFLARE_ENV: "aastar" });
+  assert.equal(r.code, 1);
+  assert.match(r.out, /env\.aastar DB/);
+});
+
+test("the KMS API key may not sit in plain vars", () => {
+  const r = run(config({ topVars: { AIRACCOUNT_KMS_API_KEY: "x" } }), ["--env", ""]);
+  assert.equal(r.code, 1);
+  assert.match(r.out, /must be a Wrangler secret/);
+});
