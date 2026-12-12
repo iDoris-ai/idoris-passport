@@ -1,7 +1,9 @@
 import { AUTH_PATH, airAccountEnabled, brandName, createAuth, type Env } from "./auth.ts";
 import { BRAND_LOGO_PATH, logoResponse } from "./brand-assets.ts";
 import { communities } from "./communities.ts";
-import { airAccountPage, consentPage, signInPage } from "./pages.ts";
+import { listedSites, verifiedClient } from "./community-applications.ts";
+import { homePage } from "./home.ts";
+import { airAccountPage, consentPage, languageOf, signInPage } from "./pages.ts";
 
 export default {
   async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
@@ -18,6 +20,12 @@ export default {
     if (url.pathname === "/airaccount" && airaccount) return airAccountPage(request, brand);
     if (url.pathname === "/consent") return consentPage(request, brand, airaccount);
     if (airaccount) {
+      if (request.method === "GET" && url.pathname === "/") {
+        const [sites, verified] = await Promise.all([
+          listedSites(env, languageOf(request)), verifiedClient(env, url.searchParams.get("client_id")),
+        ]);
+        return homePage(request, brand, sites, brand === "AAStar" ? BRAND_LOGO_PATH : null, env.ENVIRONMENT, verified);
+      }
       if (request.method === "GET" && url.pathname === BRAND_LOGO_PATH) {
         return logoResponse(brand) ?? new Response("Not found", { status: 404 });
       }

@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
-    "test": "node --test test/check-deploy.test.mjs test/trusted-clients.test.ts test/community-store.test.ts && node scripts/run-tests.mjs",
+    "test": "node --test test/check-deploy.test.mjs test/trusted-clients.test.ts test/community-store.test.ts test/home.test.ts && node scripts/run-tests.mjs",
     "typecheck": "tsc --noEmit",
     "deploy": "node scripts/check-deploy.mjs --env \"\" && wrangler deploy --env \"\"",
     "deploy:aastar": "node scripts/check-deploy.mjs --env aastar && wrangler deploy --env aastar",
