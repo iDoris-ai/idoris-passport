@@ -1,4 +1,6 @@
 import { AUTH_PATH, airAccountEnabled, brandName, createAuth, type Env } from "./auth.ts";
+import { BRAND_LOGO_PATH, logoResponse } from "./brand-assets.ts";
+import { communities } from "./communities.ts";
 import { airAccountPage, consentPage, signInPage } from "./pages.ts";
 
 export default {
@@ -14,7 +16,15 @@ export default {
     const brand = brandName(env);
     if (url.pathname === "/sign-in") return signInPage(request, airaccount, brand);
     if (url.pathname === "/airaccount" && airaccount) return airAccountPage(request, brand);
-    if (url.pathname === "/consent") return consentPage(request, brand);
+    if (url.pathname === "/consent") return consentPage(request, brand, airaccount);
+    if (airaccount) {
+      if (request.method === "GET" && url.pathname === BRAND_LOGO_PATH) {
+        return logoResponse(brand) ?? new Response("Not found", { status: 404 });
+      }
+      if (url.pathname === "/apply" || url.pathname.startsWith("/apply/") || url.pathname === "/admin/communities" || url.pathname.startsWith("/admin/communities/")) {
+        return communities(request, env, auth);
+      }
+    }
     // The oauth-provider plugin serves the issuer metadata from its onRequest
     // hook at the issuer root (issuer has no path), not under basePath.
     if (url.pathname === "/.well-known/openid-configuration" ||

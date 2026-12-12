@@ -390,6 +390,11 @@ test("email and profile scopes are rejected at the authorize endpoint", async ()
 });
 
 test("with AIRACCOUNT off (this phase), AirAccount surfaces are absent and wallet scope is rejected", async () => {
+  for (const path of ["/", "/apply", "/admin/communities", "/admin/communities/example/approve", "/brand/logo.webp"]) {
+    for (const method of ["GET", "POST"]) {
+      assert.equal((await fetch(BASE + path, { method })).status, 404, path);
+    }
+  }
   // The /airaccount page does not exist.
   const page = await fetch(`${BASE}/airaccount`);
   assert.equal(page.status, 404, `/airaccount must 404 while AIRACCOUNT is off, got ${page.status}`);
@@ -575,6 +580,11 @@ test("sign-in page safeRedirectTarget: three target kinds, nothing else", async 
   assert.equal(web(`${BASE}/consent?a=1`), `${BASE}/consent?a=1`);
   assert.equal(web(`${BASE}/sign-in`), `${BASE}/sign-in`);
   assert.equal(web(`${CT_REDIRECT_HTTPS}?code=c&state=s&iss=i`), `${CT_REDIRECT_HTTPS}?code=c&state=s&iss=i`);
+  const tenant = make(`${CT_REDIRECT_HTTPS}?tenant=north`);
+  const callback = `${CT_REDIRECT_HTTPS}?tenant=north&code=c&state=s&iss=i`;
+  assert.equal(tenant(callback), callback);
+  assert.equal(tenant(callback.replace("north", "south")), null);
+  assert.equal(tenant(callback + "#bad"), null);
   // Refused: other hosts/paths/schemes, even if they merely look similar.
   for (const target of [
     "https://evil.example/auth/callback?code=c",

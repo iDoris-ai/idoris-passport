@@ -33,7 +33,7 @@ const WEB_CALLBACK_PATH = "/auth/callback";
  * Passport with genericOAuth (provider id "airaccount"): the core
  * `callback/:id` route under the default basePath.
  */
-const BETTER_AUTH_AIRACCOUNT_CALLBACK_PATH = "/api/auth/callback/airaccount";
+export const BETTER_AUTH_AIRACCOUNT_CALLBACK_PATH = "/api/auth/callback/airaccount";
 
 const DISCOVERY_ID = "idoris-first-party";
 
@@ -239,3 +239,22 @@ export function createFirstPartyClientDiscovery(clients: ResolvedFirstPartyClien
 
 /** Discovery with the default callbacks; prefer {@link createFirstPartyClientDiscovery}. */
 export const firstPartyClientDiscovery: ClientDiscovery = createFirstPartyClientDiscovery(resolveFirstPartyClients());
+
+// The provider passes the stored client to its owning discovery, or rejects
+// the client if that discovery is absent. Never synthesize or revive a client.
+export const COMMUNITY_DISCOVERY_ID = "community-applications";
+
+export function createCommunityClientDiscovery(db: D1Database): ClientDiscovery {
+  return {
+    id: COMMUNITY_DISCOVERY_ID,
+    matches: (clientId) => clientId.startsWith("community-"),
+    async resolve(_ctx, clientId, existing) {
+      if (existing?.clientId !== clientId || existing.clientDiscoveryId !== COMMUNITY_DISCOVERY_ID) return null;
+      // The adapter INSERT can commit before the reviewer finishes approval.
+      const approved = await db.prepare(
+        "SELECT 1 FROM communityApplication WHERE clientId = ?1 AND status = 'approved'",
+      ).bind(clientId).first();
+      return approved ? existing : null;
+    },
+  };
+}

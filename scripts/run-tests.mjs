@@ -5,7 +5,7 @@
 // Phase 2: ENVIRONMENT=production -> test/rate-limit.test.ts (strict limits,
 //          verifies OTP sending returns 429 over the limit).
 // Phase 3: ENVIRONMENT=local + AIRACCOUNT=on, rpId localhost, against a
-//          loopback fake KMS -> test/airaccount.test.ts.
+//          loopback fake KMS -> test/airaccount.test.ts and test/communities.test.ts.
 import { createServer } from "node:http";
 import { writeFileSync, rmSync } from "node:fs";
 import { spawn } from "node:child_process";
@@ -211,6 +211,7 @@ try {
     writeDevVars(BASE_AIR, "local", [
       "AIRACCOUNT=on",
       "BRAND_NAME=AAStar",
+      "ADMIN_EMAILS=Reviewer@Example.com,second-reviewer@example.com",
       "AIRACCOUNT_RP_ID=localhost",
       `AIRACCOUNT_KMS_URL=${KMS_URL}`,
       `AIRACCOUNT_DEMO_REDIRECT_URIS=${BASE_AIR}/auth/callback`,
@@ -221,6 +222,7 @@ try {
     wrangler = await startWrangler(PORT_AIR, "localhost");
     console.log("[run-tests] phase 3: server ready, running airaccount tests...");
     exitCode = await runTests("test/airaccount.test.ts", BASE_AIR);
+    if (exitCode === 0) exitCode = await runTests("test/communities.test.ts", BASE_AIR);
     wrangler.kill("SIGTERM");
   }
 } catch (error) {

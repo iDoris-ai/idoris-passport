@@ -86,3 +86,15 @@ test("the KMS API key may not sit in plain vars", () => {
   assert.equal(r.code, 1);
   assert.match(r.out, /must be a Wrangler secret/);
 });
+
+test("ADMIN_EMAILS is forbidden in every vars block, including unselected environments", () => {
+  for (const name of ["", "aastar", "preview"]) {
+    const cfg = config();
+    if (name === "preview") cfg.env.preview = { vars: {} };
+    (name ? cfg.env[name] : cfg).vars.ADMIN_EMAILS = "private@example.com";
+    const r = run(cfg, ["--env", name ? "" : "aastar"]);
+    assert.equal(r.code, 1);
+    assert.match(r.out, /ADMIN_EMAILS must be a Wrangler secret/);
+    assert.doesNotMatch(r.out, /private@example/);
+  }
+});

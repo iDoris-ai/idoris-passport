@@ -4,7 +4,7 @@ import { emailOTP, jwt } from "better-auth/plugins";
 import { oauthProvider } from "@better-auth/oauth-provider";
 import { airAccount, airAccountWalletClaims, WALLET_SCOPE } from "@aastar/better-auth-airaccount";
 import { sendResendEmail } from "./email/resend.ts";
-import { createFirstPartyClientDiscovery, isLoopbackHttpRedirect, resolveFirstPartyClients } from "./trusted-clients.ts";
+import { createCommunityClientDiscovery, createFirstPartyClientDiscovery, isLoopbackHttpRedirect, resolveFirstPartyClients } from "./trusted-clients.ts";
 
 export const AUTH_PATH = "/api/auth";
 export const SEND_OTP_PATH = "/email-otp/send-verification-otp";
@@ -17,6 +17,8 @@ export interface Env {
   MAIL_FROM: string;
   /** Name shown on pages and in sign-in mail. Defaults to iDoris. */
   BRAND_NAME?: string;
+  /** Worker secret. Comma-separated verified accounts allowed to review applications. */
+  ADMIN_EMAILS?: string;
   ENVIRONMENT: string;
   RESEND_API_KEY?: string;
   /** Local testing only: a loopback URL that captures mail instead of Resend. */
@@ -163,9 +165,8 @@ export function authOptions(
         // Only when ENVIRONMENT is exactly "local" (like the rate-limit relaxation
         // above): production, an unset or misspelled ENVIRONMENT all refuse it.
         allowInsecureRedirectUri: env.ENVIRONMENT === "local" ? isLoopbackHttpRedirect : () => false,
-        // Only the code-declared first-party clients may exist: every
-        // session-authenticated client mutation (create / update / delete /
-        // rotate / list / read) is denied through the official privileges hook.
+        // Provisioning is limited to first-party discovery and admin approval.
+        // Keep the provider's session-based client management endpoints closed.
         clientPrivileges: () => false,
         // The provider never grants identity claims beyond openid; the only
         // extra scope is "wallet" (AirAccount on-chain address), gated by the
@@ -178,7 +179,10 @@ export function authOptions(
           customIdTokenClaims: airAccountWalletClaims(getAuth),
           customUserInfoClaims: airAccountWalletClaims(getAuth),
         } : {}),
-        extensions: [{ clientDiscovery: createFirstPartyClientDiscovery(resolveFirstPartyClients(env)) }],
+        extensions: [
+          { clientDiscovery: createFirstPartyClientDiscovery(resolveFirstPartyClients(env)) },
+          ...(airaccount && env.DB ? [{ clientDiscovery: createCommunityClientDiscovery(env.DB) }] : []),
+        ],
       }),
       emailOTP({
         otpLength: 6,

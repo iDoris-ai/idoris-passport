@@ -40,8 +40,10 @@ function databaseId(block, name) {
 }
 
 for (const [name, block] of [["", config], ...Object.entries(config.env ?? {})]) {
-  if (Object.hasOwn(block.vars ?? {}, "AIRACCOUNT_KMS_API_KEY")) {
-    fail(`AIRACCOUNT_KMS_API_KEY must be a Wrangler secret. Remove it from ${name ? `env.${name}` : "wrangler.jsonc"} vars.`);
+  for (const secret of ["AIRACCOUNT_KMS_API_KEY", "ADMIN_EMAILS"]) {
+    if (Object.hasOwn(block.vars ?? {}, secret)) {
+      fail(`${secret} must be a Wrangler secret. Remove it from ${name ? `env.${name}` : "wrangler.jsonc"} vars.`);
+    }
   }
 }
 
