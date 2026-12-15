@@ -248,7 +248,7 @@ test("jwks exposes an EdDSA key and OIDC discovery is correct", async () => {
   assert.equal(doc.token_endpoint, `${AUTH}/oauth2/token`);
   assert.equal(doc.jwks_uri, `${AUTH}/jwks`);
   assert.ok(doc.code_challenge_methods_supported?.includes("S256"));
-  assert.deepEqual(doc.scopes_supported, ["openid", "offline_access"], "only openid and offline_access are offered");
+  assert.deepEqual(doc.scopes_supported, ["openid", "offline_access", "email"], "openid, offline_access, and email are offered");
 });
 
 test("pilothouse-macos is registered; authorize redirects to /sign-in", async () => {
@@ -383,7 +383,7 @@ test("authorize with an unregistered redirect_uri never enters the sign-in page"
   );
 });
 
-test("email and profile scopes are rejected at the authorize endpoint", async () => {
+test("a client that did not register email, and any profile request, are rejected at authorize", async () => {
   const location = await authorizeLocation(authorizeUrl(pkce().challenge, { scope: "openid email profile" }));
   assert.ok(!location.includes("/sign-in"), `must not enter the sign-in page, got ${location}`);
   assert.ok(location.includes("error=invalid_scope"), `expected invalid_scope, got ${location}`);
@@ -660,6 +660,42 @@ test("pilothouse-cloud-console full flow issues an id_token and no refresh token
   assert.equal("refresh_token" in result.json, false);
   const payload = assertValidIdToken(result.json.id_token, { aud: CC_CLIENT_ID, nonce }, jwk);
   assert.equal(payload.aud, CC_CLIENT_ID);
+  assert.equal(payload.email, undefined);
+  assert.equal(payload.email_verified, undefined);
+});
+
+test("pilothouse-cloud-console openid email id_token carries email and email_verified and no refresh token", async () => {
+  const jwk = await jwksEd25519Key();
+  const email = freshEmail();
+  const { verifier, challenge } = pkce();
+  const state = b64url(randomBytes(16));
+  const nonce = b64url(randomBytes(16));
+
+  const location = await authorizeLocation(ccAuthorizeUrl(CC_REDIRECT, challenge, { state, nonce, scope: "openid email" }));
+  assert.ok(location.includes("/sign-in"), `expected sign-in redirect, got ${location}`);
+  const oauthQuery = new URL(location, BASE).search.slice(1);
+  const session = await signInWithQuery(email, oauthQuery);
+  assert.ok(session.url.includes("/consent"), `first authorization must show consent, got ${session.url}`);
+  const consentQuery = new URL(session.url, BASE).search.slice(1);
+  const consent = await post("/oauth2/consent", { accept: true, oauth_query: consentQuery }, session.jar);
+  assert.equal(consent.status, 200, `consent failed: ${JSON.stringify(consent.json)}`);
+
+  const callbackUrl = consent.json.url as string;
+  assert.ok(callbackUrl.startsWith(`${CC_REDIRECT}?`), `expected https callback, got ${callbackUrl}`);
+  const callback = new URL(callbackUrl);
+  assert.equal(callback.searchParams.get("state"), state);
+  const code = callback.searchParams.get("code");
+  assert.ok(code, "callback must carry a code");
+
+  const result = await postForm("/oauth2/token", {
+    grant_type: "authorization_code", client_id: CC_CLIENT_ID, code, code_verifier: verifier, redirect_uri: CC_REDIRECT,
+  });
+  assert.equal(result.status, 200, `token exchange failed: ${JSON.stringify(result.json)}`);
+  assert.equal(result.json.refresh_token, undefined, "this client must not be issued a refresh token");
+  assert.equal("refresh_token" in result.json, false);
+  const payload = assertValidIdToken(result.json.id_token, { aud: CC_CLIENT_ID, nonce }, jwk);
+  assert.equal(payload.email, email);
+  assert.equal(payload.email_verified, true);
 });
 
 test("pilothouse-cloud-console rejects unregistered redirect_uris at authorize", async () => {

@@ -73,7 +73,7 @@ test("pilothouse-cloud-console defaults to its https callback and accepts the sa
   }
 });
 
-test("pilothouse-cloud-console is public PKCE with consent, openid only, and a logout redirect", async () => {
+test("pilothouse-cloud-console is public PKCE with consent, openid and email, and a logout redirect", async () => {
   const discovery = createFirstPartyClientDiscovery(resolveFirstPartyClients());
   const ctx = { context: { adapter: { create: async () => undefined } } };
   const record = await discovery.resolve(ctx as never, PILOTHOUSE_CLOUD_CONSOLE_CLIENT_ID, null);
@@ -82,7 +82,7 @@ test("pilothouse-cloud-console is public PKCE with consent, openid only, and a l
   assert.equal(record.requirePKCE, true);
   assert.equal(record.skipConsent, false);
   assert.equal(record.applicationType, "web");
-  assert.deepEqual(record.scopes, ["openid"]);
+  assert.deepEqual(record.scopes, ["openid", "email"]);
   assert.deepEqual(record.grantTypes, ["authorization_code"]);
   assert.equal(record.enableEndSession, true);
   assert.deepEqual(record.postLogoutRedirectUris, [PILOTHOUSE_CLOUD_CONSOLE_POST_LOGOUT_REDIRECT_URI]);

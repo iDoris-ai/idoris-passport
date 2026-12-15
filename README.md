@@ -9,7 +9,7 @@ iDoris 的统一登录服务（Passport）。纯 [Better Auth](https://www.bette
 - 邮箱验证码登录：6 位数字码，10 分钟有效，5 次尝试机会，验证码以哈希形式存库，通过 Resend HTTP API 发送。
 - OIDC Provider：`authorization_code` + `refresh_token` 授权码流程，强制 PKCE S256，id_token 用 EdDSA（Ed25519）签名，公钥通过 `/api/auth/jwks` 发布，发现文档在 `/.well-known/openid-configuration`。
 - 登录页 `/sign-in`、同意页 `/consent`：中英双语，无外部资源。同意后跳回授权请求里签名过的 redirect_uri；跳转目标只有三类：本源站的 `/consent`、`/sign-in`；原生 App 的自定义 scheme 回调（如 `dev.pilothouse.passport:/callback`）；网页回调（如 `https://town.aastar.io/auth/callback`）。后两类去掉 query / hash 后必须与本次已签名授权请求的 redirect_uri 完全一致才会跳转，其余 http(s) 地址一律拒绝；`javascript:` / `data:` / `blob:` / `file:` 一律拒绝。页面带 CSP（含 `frame-ancestors 'none'`）和 `X-Frame-Options: DENY`。
-- 第一方客户端登记：Pilothouse macOS（native）、Community Town 网页（web）与 Pilothouse Cloud 管理网页（web）以代码声明的客户端表登记（见下），会话用户无法通过 `/oauth2/create-client` 等接口登记、修改、删除、轮换或列出任何 OAuth 客户端（官方 `clientPrivileges` 全部拒绝）；provider 默认只提供 `openid`、`offline_access` 两个 scope，申请 `email` / `profile` 会在 authorize 端点以 `invalid_scope` 拒绝。
+- 第一方客户端登记：Pilothouse macOS（native）、Community Town 网页（web）与 Pilothouse Cloud 管理网页（web）以代码声明的客户端表登记（见下），会话用户无法通过 `/oauth2/create-client` 等接口登记、修改、删除、轮换或列出任何 OAuth 客户端（官方 `clientPrivileges` 全部拒绝）；provider 提供 `openid`、`offline_access`、`email` 三个 scope（开启 AirAccount 时再加 `wallet`）。`profile` 不在其中。某个客户端没有登记的 scope，authorize 端点以 `invalid_scope` 拒绝：因此只有 `pilothouse-cloud-console` 能申请 `email`，`pilothouse-macos`、`community-town-web`、`airaccount-demo-web` 申请 `email` 仍会被拒。
 - 发信失败会让发码接口返回错误，不会回成功；日志只输出 warn 及以上，不记录验证码、令牌、cookie。
 - **AirAccount Passkey 登录（开关式）**：仅当 `AIRACCOUNT=on` 时启用。启用后登录页多一个「用 AirAccount 登录」按钮（WebAuthn discoverable credential，`rpId` 默认为 `aastar.io`），另有 `/airaccount` 页面用于查看/绑定 Passkey（绑定需要已登录且会话足够新鲜）；OIDC 的 scope 多出 `wallet`（携带链上地址 claim，目前插件第一阶段 address 为空，不会出 claim）；第一方客户端多一个 `airaccount-demo-web`。开关为其他任何值（含未设置）时，插件不注册、页面无按钮、`/airaccount` 404、`wallet` scope 以 `invalid_scope` 拒绝，认证行为和接口与 main 一致（migration 0001 会建一张开关关闭时不读写的表）。实现依赖插件包 `@aastar/better-auth-airaccount`。
 
@@ -61,7 +61,7 @@ pnpm test        # 端到端测试：自动起 wrangler dev + 本地 D1 + 本地
 pnpm typecheck   # tsc --noEmit
 ```
 
-`pnpm test` 分三个阶段跑：`ENVIRONMENT=local` 下跑 `test/e2e.test.ts`（完整流程 + 否定用例，含 AIRACCOUNT 关闭时 `/airaccount` 404、airaccount 端点 404、`wallet` scope 被 `invalid_scope` 拒），再以 `ENVIRONMENT=production` 跑 `test/rate-limit.test.ts`（发码超限返回 429），最后以 `AIRACCOUNT=on`、`AIRACCOUNT_RP_ID=localhost`、`BETTER_AUTH_URL=http://localhost:<端口>` 加一个 loopback 假 KMS 跑 `test/airaccount.test.ts`（软件认证器走 HTTP 层 WebAuthn）。每个用例用独立邮箱并取该邮箱最新一封邮件里的验证码。断言覆盖：JWKS 含 EdDSA 公钥、OIDC 发现文档（含 `scopes_supported` 只有 openid/offline_access；开关开时含 wallet）、authorize 跳 /sign-in、发验证码 → 验证 → 首次授权必须出现并提交同意页 → 拿到原生 scheme 回调、PKCE 换 token、JWKS 验签 id_token（alg/iss/aud/nonce/sub）、refresh_token 换新 id_token、缺 code_challenge 的 authorize 被拒、授权码二次使用被拒、refresh 轮换后旧 token 失效且重放使整组作废、authorize 上未登记的 redirect_uri 不进入登录页、申请 email/profile scope 被 `invalid_scope` 拒绝、已登录会话调用 create/list/update/delete-client 均 401、错误 code_verifier / redirect_uri / 未登记 client_id 被拒、同邮箱 sub 稳定、不同邮箱 sub 不同、生产配置下发码超限 429；AirAccount 阶段覆盖：发现文档含 wallet、邮箱 OTP 登录后 register/options + register/verify 绑定成功且 /airaccount/status 可见、退出后仅用 Passkey 走完整 OIDC（authorize → sign-in/options → sign-in/verify 带 oauth_query → 同意 → 回调 code → 换 token → EdDSA 验签；插件第一阶段 address 为空，断言 id_token 不含 wallet_address/chain_id）、错误 origin 断言 401、未登录调 register/options 401。另用本地 D1 写入模拟地址，核验仅申请 `openid`、同意 `openid wallet` 和解绑后 `id_token` 与 UserInfo 的钱包字段。
+`pnpm test` 分三个阶段跑：`ENVIRONMENT=local` 下跑 `test/e2e.test.ts`（完整流程 + 否定用例，含 AIRACCOUNT 关闭时 `/airaccount` 404、airaccount 端点 404、`wallet` scope 被 `invalid_scope` 拒），再以 `ENVIRONMENT=production` 跑 `test/rate-limit.test.ts`（发码超限返回 429），最后以 `AIRACCOUNT=on`、`AIRACCOUNT_RP_ID=localhost`、`BETTER_AUTH_URL=http://localhost:<端口>` 加一个 loopback 假 KMS 跑 `test/airaccount.test.ts`（软件认证器走 HTTP 层 WebAuthn）。每个用例用独立邮箱并取该邮箱最新一封邮件里的验证码。断言覆盖：JWKS 含 EdDSA 公钥、OIDC 发现文档（含 `scopes_supported` 为 openid/offline_access/email；开关开时再含 wallet）、authorize 跳 /sign-in、发验证码 → 验证 → 首次授权必须出现并提交同意页 → 拿到原生 scheme 回调、PKCE 换 token、JWKS 验签 id_token（alg/iss/aud/nonce/sub）、refresh_token 换新 id_token、缺 code_challenge 的 authorize 被拒、授权码二次使用被拒、refresh 轮换后旧 token 失效且重放使整组作废、authorize 上未登记的 redirect_uri 不进入登录页、未登记 `email` 的客户端申请 `email` 以及任何客户端申请 `profile` 被 `invalid_scope` 拒绝、`pilothouse-cloud-console` 以 `openid email` 换到的 id_token 含 `email` 与 `email_verified` 且无 refresh_token、已登录会话调用 create/list/update/delete-client 均 401、错误 code_verifier / redirect_uri / 未登记 client_id 被拒、同邮箱 sub 稳定、不同邮箱 sub 不同、生产配置下发码超限 429；AirAccount 阶段覆盖：发现文档含 wallet、邮箱 OTP 登录后 register/options + register/verify 绑定成功且 /airaccount/status 可见、退出后仅用 Passkey 走完整 OIDC（authorize → sign-in/options → sign-in/verify 带 oauth_query → 同意 → 回调 code → 换 token → EdDSA 验签；插件第一阶段 address 为空，断言 id_token 不含 wallet_address/chain_id）、错误 origin 断言 401、未登录调 register/options 401。另用本地 D1 写入模拟地址，核验仅申请 `openid`、同意 `openid wallet` 和解绑后 `id_token` 与 UserInfo 的钱包字段。
 
 ## 部署
 
@@ -81,7 +81,7 @@ pnpm typecheck   # tsc --noEmit
 2. 运行 `pnpm wrangler d1 migrations apply aastar-passport --env aastar --remote`，包括创建 `airAccountPasskey` 表的 `0001_airaccount.sql`。
 3. 分别执行 `pnpm wrangler secret put BETTER_AUTH_SECRET --env aastar` 和 `pnpm wrangler secret put RESEND_API_KEY --env aastar`。若 KMS 需要 API key，执行 `pnpm wrangler secret put AIRACCOUNT_KMS_API_KEY --env aastar`。把该密钥写入任何 `vars` 都会导致预检失败。
 4. 确认 KMS 可达、Resend 已验证发信域名，并将 `env.aastar.vars.MAIL_FROM` 改为确认后的地址。运行 `pnpm deploy:aastar`，确认 `env.aastar.routes` 声明的自定义域名 `passport.aastar.io` 已生效。
-5. 运行 `AIRACCOUNT=on node scripts/register-client.ts https://passport.aastar.io` 登记并核验四个客户端。脚本按各自声明的 scope 发起授权，`airaccount-demo-web` 使用 `openid wallet`，`pilothouse-cloud-console` 使用 `openid`。若部署覆盖了默认回调，请给脚本传入相同的回调环境变量。
+5. 运行 `AIRACCOUNT=on node scripts/register-client.ts https://passport.aastar.io` 登记并核验四个客户端。脚本按各自声明的 scope 发起授权，`airaccount-demo-web` 使用 `openid wallet`，`pilothouse-cloud-console` 使用 `openid email`。若部署覆盖了默认回调，请给脚本传入相同的回调环境变量。
 
 **远端核验**通过目标服务的授权端点确认每个客户端都能跳转到同源 `/sign-in`，不查询 D1。**本地核验**在 `pnpm dev` 启动后运行 `node scripts/register-client.ts`（本地开启 AirAccount 时也需传入 `AIRACCOUNT=on`）。仅当服务地址是回环地址时，脚本才会额外查询本地 `idoris-passport` 的 `oauthClient` 表。
 
@@ -140,7 +140,9 @@ Community Town 是第二个第一方公开客户端（`kind: web`，浏览器里
 
 ## Pilothouse Cloud（管理网页）怎么接入
 
-Pilothouse Cloud 管理网页是第一方公开客户端（`kind: web`），写法与 Community Town 相同：无 secret、强制 PKCE S256、需要同意页。provider 不提供 `email` / `profile`（authorize 返回 `invalid_scope`），现有网页客户端里始终可用的最小 scope 是 `openid`。这个客户端只登记 `openid`，不登记 `offline_access`，令牌响应因此没有 refresh_token。oauth-provider 把登记了 `authorization_code` 的客户端也视为允许 `refresh_token` 这个 grant；不签发 refresh token 靠的是 scope 里没有 `offline_access`。
+Pilothouse Cloud 管理网页是第一方公开客户端（`kind: web`），写法与 Community Town 相同：无 secret、强制 PKCE S256、需要同意页。它登记 `openid` 和标准 OIDC `email`。`profile` 仍然不是 provider scope（authorize 返回 `invalid_scope`）。它不登记 `offline_access`，令牌响应因此没有 refresh_token。oauth-provider 把登记了 `authorization_code` 的客户端也视为允许 `refresh_token` 这个 grant；不签发 refresh token 靠的是 scope 里没有 `offline_access`。
+
+申请 `openid email` 时，id_token 带 `email`（用户邮箱）和 `email_verified`。oauth-provider 1.7.29 只在 UserInfo 里按 `STANDARD_CLAIMS` 解析这两个 claim（`email` ← `user.email`，`email_verified` ← `user.emailVerified ?? false`），id_token 默认用 `ID_TOKEN_SCOPE_CLAIM_GUARDS` 把它们置空。这里用官方的 `customIdTokenClaims`，在授予了 `email` scope 时按同一规则写入。邮箱验证码登录会把新用户的 `emailVerified` 存成 `true`，所以走这条登录路径时 `email_verified` 为 `true`。只申请 `openid` 时这两个 claim 不出现。
 
 | 参数 | 值 |
 | --- | --- |
@@ -151,11 +153,11 @@ Pilothouse Cloud 管理网页是第一方公开客户端（`kind: web`），写�
 | token_endpoint_auth_method | `none`（无 secret） |
 | PKCE | 强制 S256 |
 | grant types | `authorization_code` |
-| scope | `openid` |
+| scope | `openid email` |
 | 同意页 | 需要（`/consent`） |
 | post_logout_redirect_uri | `https://cloud-console.idoris.ai/`（官方字段 `postLogoutRedirectUris`；`enableEndSession: true`，否则 end-session 拒绝该客户端） |
 
-换票与 Community Town 相同，只是请求的 scope 是 `openid`，响应里有 id_token、没有 refresh_token。id_token 的 `aud` 是 `pilothouse-cloud-console`。因为 `enableEndSession` 为真，这份 id_token 带 `sid`。
+换票与 Community Town 相同，只是请求的 scope 是 `openid` 或 `openid email`，响应里有 id_token、没有 refresh_token。id_token 的 `aud` 是 `pilothouse-cloud-console`。因为 `enableEndSession` 为真，这份 id_token 带 `sid`。scope 含 `email` 时另有 `email` 与 `email_verified`。
 
 登出是 OIDC RP-Initiated Logout，端点 `GET` 或 `POST /api/auth/oauth2/end-session`（POST 可用 `application/x-www-form-urlencoded`）。参数都可选：
 
@@ -182,7 +184,7 @@ Pilothouse Cloud 管理网页是第一方公开客户端（`kind: web`），写�
 ## 安全说明
 
 - **客户端登记**。动态注册（`POST /oauth2/register`）关闭，官方 `clientPrivileges` 对 create/update/delete/rotate/list/read 全部拒绝。第一方客户端由代码声明，社区客户端由管理员审核通过后使用 Better Auth adapter 开通。
-- **权限范围**。provider 默认只签发 `openid`、`offline_access`。开启 AirAccount 时，demo 和获批社区客户端可以申请 `openid wallet`。id_token 不含 email。
+- **权限范围**。provider 签发 `openid`、`offline_access`、`email`。只有登记了 `email` 的 `pilothouse-cloud-console` 能申请它，并在 id_token 里拿到 `email` 与 `email_verified`。开启 AirAccount 时，demo 和获批社区客户端可以申请 `openid wallet`。`profile` 不签发。
 - **自定义 scheme 的平台限制**：`dev.pilothouse.passport` 这类自定义 scheme 可以被另一只 macOS App 声明。PKCE S256 能挡住「截走别人发起的授权码」，挡不住「恶意 App 自己发起授权、用户在真登录页上同意、回调落回这只 App」——这是公开客户端 + 自定义 scheme 的平台限制，不是实现漏洞。
 - **jwt 插件的 `/api/auth/token`**：该端点会签发一把与 id_token 同源（同一 JWKS 私钥）的 JWT，但它的 `aud` 是 issuer 自己、载荷是用户记录，不是 OAuth id_token。Pilothouse 必须核对 `aud === pilothouse-macos`，不能只认 issuer 和签名。
 - **密钥**：`BETTER_AUTH_SECRET` 至少 32 个随机字符，短密钥启动即报错；日志只输出 warn 及以上，不记录验证码、令牌、cookie。

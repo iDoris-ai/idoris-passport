@@ -113,7 +113,11 @@ export function authOptions(
   const airaccount = airAccountEnabled(env);
   // With the switch off the plugin is not registered and "wallet" stays an
   // unknown scope, so authorize keeps rejecting it with invalid_scope.
-  const scopes = airaccount ? ["openid", "offline_access", WALLET_SCOPE] : ["openid", "offline_access"];
+  // "email" is the OIDC email scope. "profile" is intentionally not offered.
+  const scopes = airaccount
+    ? ["openid", "offline_access", "email", WALLET_SCOPE]
+    : ["openid", "offline_access", "email"];
+  const walletClaims = airaccount && getAuth ? airAccountWalletClaims(getAuth) : undefined;
   return {
     secret: env.BETTER_AUTH_SECRET,
     baseURL: issuer,
@@ -168,17 +172,24 @@ export function authOptions(
         // Provisioning is limited to first-party discovery and admin approval.
         // Keep the provider's session-based client management endpoints closed.
         clientPrivileges: () => false,
-        // The provider never grants identity claims beyond openid; the only
-        // extra scope is "wallet" (AirAccount on-chain address), gated by the
-        // AIRACCOUNT switch.
+        // Supported scopes. A request is still refused unless the client
+        // registered that scope (oauth-provider checks client.scopes).
+        // "wallet" is the AirAccount on-chain address, gated by AIRACCOUNT.
         scopes,
-        // Wallet claims need the auth instance's adapter; without the switch
-        // (or without a getAuth, e.g. in the migration generator) no custom
-        // claims are attached at all.
-        ...(airaccount && getAuth ? {
-          customIdTokenClaims: airAccountWalletClaims(getAuth),
-          customUserInfoClaims: airAccountWalletClaims(getAuth),
-        } : {}),
+        // oauth-provider resolves email / email_verified only for UserInfo
+        // (STANDARD_CLAIMS). createIdToken starts from ID_TOKEN_SCOPE_CLAIM_GUARDS,
+        // which sets those names to undefined, then applies customIdTokenClaims.
+        // Copy the plugin's own resolution: user.email, and user.emailVerified ?? false.
+        // Email OTP sign-in stores emailVerified: true. Wallet claims still need
+        // the auth instance's adapter.
+        customIdTokenClaims: async (info) => ({
+          ...(info.scopes.includes("email") ? {
+            email: info.user.email ?? undefined,
+            email_verified: info.user.emailVerified ?? false,
+          } : {}),
+          ...(walletClaims ? await walletClaims(info) : {}),
+        }),
+        ...(walletClaims ? { customUserInfoClaims: walletClaims } : {}),
         extensions: [
           { clientDiscovery: createFirstPartyClientDiscovery(resolveFirstPartyClients(env)) },
           ...(airaccount && env.DB ? [{ clientDiscovery: createCommunityClientDiscovery(env.DB) }] : []),

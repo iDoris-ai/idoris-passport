@@ -189,9 +189,9 @@ export const FIRST_PARTY_CLIENTS: readonly FirstPartyClientSpec[] = [
     clientId: PILOTHOUSE_CLOUD_CONSOLE_CLIENT_ID,
     name: "Pilothouse Cloud Console",
     kind: "web",
-    // email/profile are not provider scopes. offline_access is what causes a
-    // refresh token to be minted, so this client keeps only openid.
-    scopes: ["openid"],
+    // offline_access is what causes a refresh token to be minted.
+    // profile stays unregistered. email is the OIDC email scope.
+    scopes: ["openid", "email"],
     grantTypes: ["authorization_code"],
     postLogoutRedirectUris: [PILOTHOUSE_CLOUD_CONSOLE_POST_LOGOUT_REDIRECT_URI],
     enableEndSession: true,
