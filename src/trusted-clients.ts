@@ -1,4 +1,4 @@
-import type { ClientDiscovery, SchemaClient } from "@better-auth/oauth-provider";
+import type { ClientDiscovery, GrantType, SchemaClient } from "@better-auth/oauth-provider";
 import { WALLET_SCOPE } from "@aastar/better-auth-airaccount";
 
 type ResolveCtx = Parameters<ClientDiscovery["resolve"]>[0];
@@ -24,6 +24,15 @@ export const COMMUNITY_TOWN_CLIENT_ID = "community-town-web";
 /** Default web callback of Community Town; override with COMMUNITY_TOWN_REDIRECT_URIS (comma separated). */
 export const COMMUNITY_TOWN_REDIRECT_URI = "https://town.aastar.io/auth/callback";
 
+export const PILOTHOUSE_CLOUD_CONSOLE_CLIENT_ID = "pilothouse-cloud-console";
+/** Default web callback of the Pilothouse Cloud console; override with PILOTHOUSE_CLOUD_CONSOLE_REDIRECT_URIS (comma separated). */
+export const PILOTHOUSE_CLOUD_CONSOLE_REDIRECT_URI = "https://cloud-console.idoris.ai/auth/callback";
+/**
+ * RP-Initiated Logout target. Registered as `postLogoutRedirectUris`.
+ * Not a code callback, so it is not passed through {@link resolveWebRedirectUris}.
+ */
+export const PILOTHOUSE_CLOUD_CONSOLE_POST_LOGOUT_REDIRECT_URI = "https://cloud-console.idoris.ai/";
+
 export const AIRACCOUNT_DEMO_CLIENT_ID = "airaccount-demo-web";
 /** Default web callback of the AirAccount demo client; override with AIRACCOUNT_DEMO_REDIRECT_URIS (comma separated). */
 export const AIRACCOUNT_DEMO_REDIRECT_URI = "https://demo.aastar.io/api/auth/callback/airaccount";
@@ -39,7 +48,7 @@ const DISCOVERY_ID = "idoris-first-party";
 
 /** Env vars the first-party client table reads its redirect URIs from. */
 export type FirstPartyEnv = Partial<Record<
-  "PILOTHOUSE_REDIRECT_URI" | "COMMUNITY_TOWN_REDIRECT_URIS" | "AIRACCOUNT_DEMO_REDIRECT_URIS" | "AIRACCOUNT",
+  "PILOTHOUSE_REDIRECT_URI" | "COMMUNITY_TOWN_REDIRECT_URIS" | "PILOTHOUSE_CLOUD_CONSOLE_REDIRECT_URIS" | "AIRACCOUNT_DEMO_REDIRECT_URIS" | "AIRACCOUNT",
   string
 >>;
 
@@ -123,6 +132,10 @@ export function resolveCommunityTownRedirectUris(raw?: string): string[] {
   return resolveWebRedirectUris(raw, COMMUNITY_TOWN_REDIRECT_URI, "COMMUNITY_TOWN_REDIRECT_URIS");
 }
 
+export function resolvePilothouseCloudConsoleRedirectUris(raw?: string): string[] {
+  return resolveWebRedirectUris(raw, PILOTHOUSE_CLOUD_CONSOLE_REDIRECT_URI, "PILOTHOUSE_CLOUD_CONSOLE_REDIRECT_URIS");
+}
+
 export function resolveAirAccountDemoRedirectUris(raw?: string): string[] {
   // The demo client is a site that runs Better Auth itself, so its callback is
   // Better Auth's genericOAuth route; /auth/callback stays valid for sites that
@@ -143,6 +156,16 @@ export interface FirstPartyClientSpec {
   redirectUris: (env: FirstPartyEnv) => string[];
   /** Scopes used for both client discovery and registration checks. */
   scopes: string[];
+  /**
+   * Defaults to authorization_code + refresh_token. oauth-provider still
+   * treats a client that lists authorization_code as allowed to use the
+   * refresh_token grant; omitting offline_access is what stops issuance.
+   */
+  grantTypes?: GrantType[];
+  /** Exact RP-Initiated Logout targets (`postLogoutRedirectUris`). */
+  postLogoutRedirectUris?: string[];
+  /** Required for `/oauth2/end-session` to accept this client. */
+  enableEndSession?: boolean;
   /** When true the row is only registered while AIRACCOUNT=on (AirAccount-gated clients). */
   requiresAirAccount?: boolean;
 }
@@ -161,6 +184,18 @@ export const FIRST_PARTY_CLIENTS: readonly FirstPartyClientSpec[] = [
     kind: "web",
     scopes: ["openid", "offline_access"],
     redirectUris: (env) => resolveCommunityTownRedirectUris(env.COMMUNITY_TOWN_REDIRECT_URIS),
+  },
+  {
+    clientId: PILOTHOUSE_CLOUD_CONSOLE_CLIENT_ID,
+    name: "Pilothouse Cloud Console",
+    kind: "web",
+    // email/profile are not provider scopes. offline_access is what causes a
+    // refresh token to be minted, so this client keeps only openid.
+    scopes: ["openid"],
+    grantTypes: ["authorization_code"],
+    postLogoutRedirectUris: [PILOTHOUSE_CLOUD_CONSOLE_POST_LOGOUT_REDIRECT_URI],
+    enableEndSession: true,
+    redirectUris: (env) => resolvePilothouseCloudConsoleRedirectUris(env.PILOTHOUSE_CLOUD_CONSOLE_REDIRECT_URIS),
   },
   {
     clientId: AIRACCOUNT_DEMO_CLIENT_ID,
@@ -195,7 +230,7 @@ function schemaClient({ spec, redirectUris }: ResolvedFirstPartyClient): AnySche
     name: spec.name,
     redirectUris,
     scopes: spec.scopes,
-    grantTypes: ["authorization_code", "refresh_token"],
+    grantTypes: spec.grantTypes ? [...spec.grantTypes] : ["authorization_code", "refresh_token"],
     responseTypes: ["code"],
     applicationType: spec.kind,
     tokenEndpointAuthMethod: "none",
@@ -203,6 +238,8 @@ function schemaClient({ spec, redirectUris }: ResolvedFirstPartyClient): AnySche
     requirePKCE: true,
     skipConsent: false,
     disabled: false,
+    ...(spec.postLogoutRedirectUris ? { postLogoutRedirectUris: [...spec.postLogoutRedirectUris] } : {}),
+    ...(spec.enableEndSession ? { enableEndSession: true } : {}),
   };
 }
 

@@ -9,7 +9,7 @@ iDoris 的统一登录服务（Passport）。纯 [Better Auth](https://www.bette
 - 邮箱验证码登录：6 位数字码，10 分钟有效，5 次尝试机会，验证码以哈希形式存库，通过 Resend HTTP API 发送。
 - OIDC Provider：`authorization_code` + `refresh_token` 授权码流程，强制 PKCE S256，id_token 用 EdDSA（Ed25519）签名，公钥通过 `/api/auth/jwks` 发布，发现文档在 `/.well-known/openid-configuration`。
 - 登录页 `/sign-in`、同意页 `/consent`：中英双语，无外部资源。同意后跳回授权请求里签名过的 redirect_uri；跳转目标只有三类：本源站的 `/consent`、`/sign-in`；原生 App 的自定义 scheme 回调（如 `dev.pilothouse.passport:/callback`）；网页回调（如 `https://town.aastar.io/auth/callback`）。后两类去掉 query / hash 后必须与本次已签名授权请求的 redirect_uri 完全一致才会跳转，其余 http(s) 地址一律拒绝；`javascript:` / `data:` / `blob:` / `file:` 一律拒绝。页面带 CSP（含 `frame-ancestors 'none'`）和 `X-Frame-Options: DENY`。
-- 第一方客户端登记：Pilothouse macOS（native）与 Community Town 网页（web）两个客户端以代码声明的客户端表登记（见下），会话用户无法通过 `/oauth2/create-client` 等接口登记、修改、删除、轮换或列出任何 OAuth 客户端（官方 `clientPrivileges` 全部拒绝）；provider 默认只提供 `openid`、`offline_access` 两个 scope，申请 `email` / `profile` 会在 authorize 端点以 `invalid_scope` 拒绝。
+- 第一方客户端登记：Pilothouse macOS（native）、Community Town 网页（web）与 Pilothouse Cloud 管理网页（web）以代码声明的客户端表登记（见下），会话用户无法通过 `/oauth2/create-client` 等接口登记、修改、删除、轮换或列出任何 OAuth 客户端（官方 `clientPrivileges` 全部拒绝）；provider 默认只提供 `openid`、`offline_access` 两个 scope，申请 `email` / `profile` 会在 authorize 端点以 `invalid_scope` 拒绝。
 - 发信失败会让发码接口返回错误，不会回成功；日志只输出 warn 及以上，不记录验证码、令牌、cookie。
 - **AirAccount Passkey 登录（开关式）**：仅当 `AIRACCOUNT=on` 时启用。启用后登录页多一个「用 AirAccount 登录」按钮（WebAuthn discoverable credential，`rpId` 默认为 `aastar.io`），另有 `/airaccount` 页面用于查看/绑定 Passkey（绑定需要已登录且会话足够新鲜）；OIDC 的 scope 多出 `wallet`（携带链上地址 claim，目前插件第一阶段 address 为空，不会出 claim）；第一方客户端多一个 `airaccount-demo-web`。开关为其他任何值（含未设置）时，插件不注册、页面无按钮、`/airaccount` 404、`wallet` scope 以 `invalid_scope` 拒绝，认证行为和接口与 main 一致（migration 0001 会建一张开关关闭时不读写的表）。实现依赖插件包 `@aastar/better-auth-airaccount`。
 
@@ -27,6 +27,7 @@ iDoris 的统一登录服务（Passport）。纯 [Better Auth](https://www.bette
 | `ENVIRONMENT` | `local` 时放宽限流；生产保持 3 次/60 秒 |
 | `PILOTHOUSE_REDIRECT_URI` | Pilothouse 原生回调地址，默认 `dev.pilothouse.passport:/callback`；只接受「反向域名 scheme + `:/callback`」的无 host 格式（如本地预览构建用 `dev.pilothouse.preview:/callback`），非法值启动时报错 |
 | `COMMUNITY_TOWN_REDIRECT_URIS` | Community Town 网页回调，逗号分隔可多个，默认 `https://town.aastar.io/auth/callback`；每项必须是 `https://<host>/auth/callback`（仅 `127.0.0.1` / `localhost` 允许 `http:`，供本地开发），不得带用户名密码、query、hash（末尾单独的 `?`、`#` 也不行），且须与规范化形式一致，非法值启动时报错。回环 `http:` 回调只在 `ENVIRONMENT=local` 时可用，其他环境（含未设置）里配置了也会在授权时被拒 |
+| `PILOTHOUSE_CLOUD_CONSOLE_REDIRECT_URIS` | Pilothouse Cloud 管理网页的授权码回调，规则与 `COMMUNITY_TOWN_REDIRECT_URIS` 相同，默认 `https://cloud-console.idoris.ai/auth/callback`。登出跳回地址不走这个变量，固定为 `https://cloud-console.idoris.ai/` |
 | `AIRACCOUNT` | 仅当值恰好为 `on` 时启用 AirAccount Passkey 登录；其他任何值（含未设置）行为与开关前一致 |
 | `ADMIN_EMAILS` | 社区审核管理员，逗号分隔，邮箱须已验证，匹配时忽略大小写。仅用 Worker secret 保存，部署检查禁止写入任何 `vars` 块。未配置时仍接收申请，管理员页面返回 404，日志会提示通知未发送 |
 | `AIRACCOUNT_RP_ID` | AirAccount 的 WebAuthn rpId，默认 `aastar.io`（仅 `ENVIRONMENT=local` 可覆盖）；本地测试用 `localhost` |
@@ -80,7 +81,7 @@ pnpm typecheck   # tsc --noEmit
 2. 运行 `pnpm wrangler d1 migrations apply aastar-passport --env aastar --remote`，包括创建 `airAccountPasskey` 表的 `0001_airaccount.sql`。
 3. 分别执行 `pnpm wrangler secret put BETTER_AUTH_SECRET --env aastar` 和 `pnpm wrangler secret put RESEND_API_KEY --env aastar`。若 KMS 需要 API key，执行 `pnpm wrangler secret put AIRACCOUNT_KMS_API_KEY --env aastar`。把该密钥写入任何 `vars` 都会导致预检失败。
 4. 确认 KMS 可达、Resend 已验证发信域名，并将 `env.aastar.vars.MAIL_FROM` 改为确认后的地址。运行 `pnpm deploy:aastar`，确认 `env.aastar.routes` 声明的自定义域名 `passport.aastar.io` 已生效。
-5. 运行 `AIRACCOUNT=on node scripts/register-client.ts https://passport.aastar.io` 登记并核验三个客户端。脚本按各自声明的 scope 发起授权，`airaccount-demo-web` 使用 `openid wallet`。若部署覆盖了默认回调，请给脚本传入相同的回调环境变量。
+5. 运行 `AIRACCOUNT=on node scripts/register-client.ts https://passport.aastar.io` 登记并核验四个客户端。脚本按各自声明的 scope 发起授权，`airaccount-demo-web` 使用 `openid wallet`，`pilothouse-cloud-console` 使用 `openid`。若部署覆盖了默认回调，请给脚本传入相同的回调环境变量。
 
 **远端核验**通过目标服务的授权端点确认每个客户端都能跳转到同源 `/sign-in`，不查询 D1。**本地核验**在 `pnpm dev` 启动后运行 `node scripts/register-client.ts`（本地开启 AirAccount 时也需传入 `AIRACCOUNT=on`）。仅当服务地址是回环地址时，脚本才会额外查询本地 `idoris-passport` 的 `oauthClient` 表。
 
@@ -136,6 +137,36 @@ Community Town 是第二个第一方公开客户端（`kind: web`，浏览器里
 | 同意页 | 需要（`/consent`） |
 
 流程与 Pilothouse 相同，只是最后跳回 https 回调：`.../auth/callback?code=...&state=...`。**由 Community Town 的服务端（它的 Worker）** 用 `code` + `code_verifier` + `client_id`（无 secret）向令牌端点 POST 换 id_token 与 refresh_token；令牌端点没有 CORS，浏览器里的脚本不能直接换（表单 POST 会用掉授权码却读不到回复）。id_token 的 `aud` 是 `community-town-web`，服务端必须核对。
+
+## Pilothouse Cloud（管理网页）怎么接入
+
+Pilothouse Cloud 管理网页是第一方公开客户端（`kind: web`），写法与 Community Town 相同：无 secret、强制 PKCE S256、需要同意页。provider 不提供 `email` / `profile`（authorize 返回 `invalid_scope`），现有网页客户端里始终可用的最小 scope 是 `openid`。这个客户端只登记 `openid`，不登记 `offline_access`，令牌响应因此没有 refresh_token。oauth-provider 把登记了 `authorization_code` 的客户端也视为允许 `refresh_token` 这个 grant；不签发 refresh token 靠的是 scope 里没有 `offline_access`。
+
+| 参数 | 值 |
+| --- | --- |
+| client_id | `pilothouse-cloud-console` |
+| redirect_uri | `https://cloud-console.idoris.ai/auth/callback`（可用 `PILOTHOUSE_CLOUD_CONSOLE_REDIRECT_URIS` 配多个，校验与 Community Town 相同） |
+| 授权端点 | `https://passport.idoris.ai/api/auth/oauth2/authorize` |
+| 令牌端点 | `https://passport.idoris.ai/api/auth/oauth2/token` |
+| token_endpoint_auth_method | `none`（无 secret） |
+| PKCE | 强制 S256 |
+| grant types | `authorization_code` |
+| scope | `openid` |
+| 同意页 | 需要（`/consent`） |
+| post_logout_redirect_uri | `https://cloud-console.idoris.ai/`（官方字段 `postLogoutRedirectUris`；`enableEndSession: true`，否则 end-session 拒绝该客户端） |
+
+换票与 Community Town 相同，只是请求的 scope 是 `openid`，响应里有 id_token、没有 refresh_token。id_token 的 `aud` 是 `pilothouse-cloud-console`。因为 `enableEndSession` 为真，这份 id_token 带 `sid`。
+
+登出是 OIDC RP-Initiated Logout，端点 `GET` 或 `POST /api/auth/oauth2/end-session`（POST 可用 `application/x-www-form-urlencoded`）。参数都可选：
+
+| 参数 | 作用 |
+| --- | --- |
+| `id_token_hint` | 本客户端签出的 id_token。可验证、且 `sid` 等于当前浏览器会话时，直接结束该会话 |
+| `client_id` | 没有 hint、或 hint 解不出客户端时用来找到本客户端 |
+| `post_logout_redirect_uri` | 必须与登记值逐字相同，否则不跳转 |
+| `state` | 跳转时附加到该 URI 的 query |
+
+不带可用的 `id_token_hint` 时不会立刻登出。浏览器导航会先看到确认页，再 `POST /api/auth/oauth2/end-session/confirm`（表单字段 `action=confirm`）才结束会话；确认后若 URI 已登记则跳到 `https://cloud-console.idoris.ai/`。没有浏览器会话的导航同样先出确认页，确认后按已登记 URI 跳转。非浏览器请求在没有可用 hint 时返回 400，不登出。hint 无效、或 hint 的 `sid` 不是当前浏览器会话时，浏览器同样先要确认，而不是直接跳走。
 
 ## 第一方客户端表与两类客户端
 
