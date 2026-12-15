@@ -176,6 +176,20 @@ export function authOptions(
         // registered that scope (oauth-provider checks client.scopes).
         // "wallet" is the AirAccount on-chain address, gated by AIRACCOUNT.
         scopes,
+        // The plugin rebuilds `opts.claims` from enabled scopes after spreading
+        // options, so passing `claims` here does not stick: with `email` in
+        // `scopes`, that derived list includes `email` and `email_verified`.
+        // `getSupportedClaims` prefers this advertisement and uses it both for
+        // discovery and as the allow-list for `claims.userinfo` names
+        // (`getRequestedUserInfoClaims`). Leaving those two names off means a
+        // client cannot ask for them through the claims parameter. UserInfo
+        // still emits them when the granted scope includes `email`
+        // (`userNormalClaims`), and the id_token still gets them from
+        // `customIdTokenClaims` below. The names are the structural set the
+        // plugin documents as internally supported.
+        advertisedMetadata: {
+          claims_supported: ["sub", "iss", "aud", "exp", "iat", "sid", "scope", "azp"],
+        },
         // oauth-provider resolves email / email_verified only for UserInfo
         // (STANDARD_CLAIMS). createIdToken starts from ID_TOKEN_SCOPE_CLAIM_GUARDS,
         // which sets those names to undefined, then applies customIdTokenClaims.

@@ -145,12 +145,12 @@ async function signIn(email: string): Promise<CookieJar> {
  * The first authorization of a fresh account must land on the consent page,
  * and the consent is submitted explicitly — a flow that skips it must fail here.
  */
-async function loginAndAuthorize(email: string, opts: { nonce?: string; expectConsent?: boolean } = {}): Promise<{ code: string; state: string; jar: CookieJar; verifier: string }> {
+async function loginAndAuthorize(email: string, opts: { nonce?: string; expectConsent?: boolean; extra?: Record<string, string> } = {}): Promise<{ code: string; state: string; jar: CookieJar; verifier: string }> {
   const expectConsent = opts.expectConsent ?? true;
   const { verifier, challenge } = pkce();
   const state = b64url(randomBytes(16));
 
-  const location = await authorizeLocation(authorizeUrl(challenge, { state, ...(opts.nonce ? { nonce: opts.nonce } : {}) }));
+  const location = await authorizeLocation(authorizeUrl(challenge, { state, ...(opts.nonce ? { nonce: opts.nonce } : {}), ...opts.extra }));
   assert.ok(location.includes("/sign-in"), `expected sign-in redirect, got ${location}`);
   const oauthQuery = new URL(location, BASE).search.slice(1);
 
@@ -249,6 +249,9 @@ test("jwks exposes an EdDSA key and OIDC discovery is correct", async () => {
   assert.equal(doc.jwks_uri, `${AUTH}/jwks`);
   assert.ok(doc.code_challenge_methods_supported?.includes("S256"));
   assert.deepEqual(doc.scopes_supported, ["openid", "offline_access", "email"], "openid, offline_access, and email are offered");
+  // email / email_verified stay off this list so the claims parameter cannot
+  // request them. The email scope still delivers both to a client that was granted it.
+  assert.deepEqual(doc.claims_supported, ["sub", "iss", "aud", "exp", "iat", "sid", "scope", "azp"]);
 });
 
 test("pilothouse-macos is registered; authorize redirects to /sign-in", async () => {
@@ -383,10 +386,12 @@ test("authorize with an unregistered redirect_uri never enters the sign-in page"
   );
 });
 
-test("a client that did not register email, and any profile request, are rejected at authorize", async () => {
-  const location = await authorizeLocation(authorizeUrl(pkce().challenge, { scope: "openid email profile" }));
-  assert.ok(!location.includes("/sign-in"), `must not enter the sign-in page, got ${location}`);
-  assert.ok(location.includes("error=invalid_scope"), `expected invalid_scope, got ${location}`);
+test("a client that did not register email is rejected for email alone", async () => {
+  // `profile` is asserted on its own after the authorize rate-limit window
+  // resets. Bundling it here would let profile alone produce invalid_scope.
+  const emailOnly = await authorizeLocation(authorizeUrl(pkce().challenge, { scope: "openid email" }));
+  assert.ok(!emailOnly.includes("/sign-in"), `email alone must not enter the sign-in page, got ${emailOnly}`);
+  assert.ok(emailOnly.includes("error=invalid_scope"), `expected invalid_scope for email, got ${emailOnly}`);
 });
 
 test("with AIRACCOUNT off (this phase), AirAccount surfaces are absent and wallet scope is rejected", async () => {
@@ -696,6 +701,109 @@ test("pilothouse-cloud-console openid email id_token carries email and email_ver
   const payload = assertValidIdToken(result.json.id_token, { aud: CC_CLIENT_ID, nonce }, jwk);
   assert.equal(payload.email, email);
   assert.equal(payload.email_verified, true);
+  const userInfo = await fetchUserInfo(result.json.access_token);
+  assert.equal(userInfo.email, email);
+  assert.equal(userInfo.email_verified, true);
+});
+
+// Authorize-time claims request that asks UserInfo for the email claims
+// without relying on the email scope. oauth-provider allows this object
+// through; the names are then dropped because they are not in claims_supported.
+const USERINFO_EMAIL_CLAIMS = JSON.stringify({ userinfo: { email: null, email_verified: null } });
+
+async function fetchUserInfo(accessToken: string): Promise<Record<string, unknown>> {
+  const response = await fetch(`${AUTH}/oauth2/userinfo`, {
+    headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
+  });
+  assert.equal(response.status, 200, `userinfo failed: ${response.status}`);
+  return await response.json() as Record<string, unknown>;
+}
+
+function assertEmailClaimsAbsent(record: Record<string, unknown>, label: string) {
+  assert.equal("email" in record, false, `${label} must not contain email, got ${JSON.stringify(record)}`);
+  assert.equal("email_verified" in record, false, `${label} must not contain email_verified, got ${JSON.stringify(record)}`);
+}
+
+test("pilothouse-macos cannot read email from UserInfo by requesting those claims", async () => {
+  const { code, verifier } = await loginAndAuthorize(freshEmail(), {
+    extra: { claims: USERINFO_EMAIL_CLAIMS },
+  });
+  const token = await exchangeCode(code, verifier);
+  assert.equal(token.status, 200, `token exchange failed: ${JSON.stringify(token.json)}`);
+  assertEmailClaimsAbsent(decodeJwt(token.json.id_token).payload, "pilothouse-macos id_token");
+  assertEmailClaimsAbsent(await fetchUserInfo(token.json.access_token), "pilothouse-macos UserInfo");
+});
+
+test("community-town-web cannot read email from UserInfo by requesting those claims", async () => {
+  const email = freshEmail();
+  const { verifier, challenge } = pkce();
+  const state = b64url(randomBytes(16));
+  const location = await authorizeLocation(ctAuthorizeUrl(CT_REDIRECT_HTTPS, challenge, {
+    state,
+    claims: USERINFO_EMAIL_CLAIMS,
+  }));
+  assert.ok(location.includes("/sign-in"), `expected sign-in redirect, got ${location}`);
+  const session = await signInWithQuery(email, new URL(location, BASE).search.slice(1));
+  assert.ok(session.url.includes("/consent"), `first authorization must show consent, got ${session.url}`);
+  const consent = await post("/oauth2/consent", {
+    accept: true,
+    oauth_query: new URL(session.url, BASE).search.slice(1),
+  }, session.jar);
+  assert.equal(consent.status, 200, `consent failed: ${JSON.stringify(consent.json)}`);
+  const callback = new URL(consent.json.url as string);
+  assert.ok(callback.toString().startsWith(`${CT_REDIRECT_HTTPS}?`), `expected https callback, got ${callback}`);
+  const code = callback.searchParams.get("code");
+  assert.ok(code, "callback must carry a code");
+  const token = await postForm("/oauth2/token", {
+    grant_type: "authorization_code",
+    client_id: CT_CLIENT_ID,
+    code,
+    code_verifier: verifier,
+    redirect_uri: CT_REDIRECT_HTTPS,
+  });
+  assert.equal(token.status, 200, `token exchange failed: ${JSON.stringify(token.json)}`);
+  assertEmailClaimsAbsent(decodeJwt(token.json.id_token).payload, "community-town-web id_token");
+  assertEmailClaimsAbsent(await fetchUserInfo(token.json.access_token), "community-town-web UserInfo");
+});
+
+test("pilothouse-cloud-console with only openid cannot read email by requesting those claims", async () => {
+  const { verifier, challenge } = pkce();
+  const state = b64url(randomBytes(16));
+  const nonce = b64url(randomBytes(16));
+  const location = await authorizeLocation(ccAuthorizeUrl(CC_REDIRECT, challenge, {
+    state,
+    nonce,
+    claims: USERINFO_EMAIL_CLAIMS,
+  }));
+  assert.ok(location.includes("/sign-in"), `expected sign-in redirect, got ${location}`);
+  const session = await signInWithQuery(freshEmail(), new URL(location, BASE).search.slice(1));
+  assert.ok(session.url.includes("/consent"), `first authorization must show consent, got ${session.url}`);
+  const consent = await post("/oauth2/consent", {
+    accept: true,
+    oauth_query: new URL(session.url, BASE).search.slice(1),
+  }, session.jar);
+  assert.equal(consent.status, 200, `consent failed: ${JSON.stringify(consent.json)}`);
+  const callback = new URL(consent.json.url as string);
+  const code = callback.searchParams.get("code");
+  assert.ok(code, "callback must carry a code");
+  const token = await postForm("/oauth2/token", {
+    grant_type: "authorization_code",
+    client_id: CC_CLIENT_ID,
+    code,
+    code_verifier: verifier,
+    redirect_uri: CC_REDIRECT,
+  });
+  assert.equal(token.status, 200, `token exchange failed: ${JSON.stringify(token.json)}`);
+  const payload = decodeJwt(token.json.id_token).payload;
+  assert.equal(payload.nonce, nonce);
+  assertEmailClaimsAbsent(payload, "console openid id_token");
+  assertEmailClaimsAbsent(await fetchUserInfo(token.json.access_token), "console openid UserInfo");
+});
+
+test("any profile request is rejected at authorize", async () => {
+  const profileOnly = await authorizeLocation(authorizeUrl(pkce().challenge, { scope: "openid profile" }));
+  assert.ok(!profileOnly.includes("/sign-in"), `profile must not enter the sign-in page, got ${profileOnly}`);
+  assert.ok(profileOnly.includes("error=invalid_scope"), `expected invalid_scope for profile, got ${profileOnly}`);
 });
 
 test("pilothouse-cloud-console rejects unregistered redirect_uris at authorize", async () => {
