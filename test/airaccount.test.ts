@@ -213,6 +213,7 @@ test("discovery document advertises the wallet scope when AIRACCOUNT=on", async 
   assert.ok(doc.scopes_supported.includes("openid"));
   assert.ok(doc.scopes_supported.includes("offline_access"));
   assert.ok(doc.scopes_supported.includes("wallet"), `scopes_supported must contain wallet, got ${JSON.stringify(doc.scopes_supported)}`);
+  assert.deepEqual(doc.claims_supported, ["sub", "iss", "aud", "exp", "iat", "sid", "scope", "azp"]);
 });
 
 test("BRAND_NAME (AAStar in this phase) replaces iDoris on pages and in the sign-in mail", async () => {
