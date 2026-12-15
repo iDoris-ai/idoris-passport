@@ -607,6 +607,80 @@ test("sign-in page safeRedirectTarget: three target kinds, nothing else", async 
   assert.equal(native(CT_REDIRECT_HTTPS), null);
 });
 
+// --- Pilothouse Cloud console (web client, no refresh token) ---------------
+const CC_CLIENT_ID = "pilothouse-cloud-console";
+const CC_REDIRECT = "https://cloud-console.idoris.ai/auth/callback";
+
+function ccAuthorizeUrl(redirectUri: string, challenge = pkce().challenge, extra: Record<string, string> = {}): string {
+  return authorizeUrl(challenge, { client_id: CC_CLIENT_ID, redirect_uri: redirectUri, scope: "openid", ...extra });
+}
+
+test("pilothouse-cloud-console is registered; authorize redirects to /sign-in", async () => {
+  // oauth-provider allows 30 /oauth2/authorize calls per 60s. The cases above
+  // already use that budget, so wait out the window before these extra calls.
+  await new Promise((resolve) => setTimeout(resolve, 61_000));
+
+  const location = await authorizeLocation(ccAuthorizeUrl(CC_REDIRECT, undefined, { state: "s", nonce: "n" }));
+  assert.ok(location.includes("/sign-in?"), `expected /sign-in redirect, got ${location}`);
+  const params = new URL(location, BASE).searchParams;
+  assert.equal(params.get("client_id"), CC_CLIENT_ID);
+  assert.equal(params.get("redirect_uri"), CC_REDIRECT);
+  assert.equal(params.get("scope"), "openid");
+  assert.ok(params.get("sig"), "oauth query must be signed");
+});
+
+test("pilothouse-cloud-console full flow issues an id_token and no refresh token", async () => {
+  const jwk = await jwksEd25519Key();
+  const email = freshEmail();
+  const { verifier, challenge } = pkce();
+  const state = b64url(randomBytes(16));
+  const nonce = b64url(randomBytes(16));
+
+  const location = await authorizeLocation(ccAuthorizeUrl(CC_REDIRECT, challenge, { state, nonce }));
+  assert.ok(location.includes("/sign-in"), `expected sign-in redirect, got ${location}`);
+  const oauthQuery = new URL(location, BASE).search.slice(1);
+  const session = await signInWithQuery(email, oauthQuery);
+  assert.ok(session.url.includes("/consent"), `first authorization must show consent, got ${session.url}`);
+  const consentQuery = new URL(session.url, BASE).search.slice(1);
+  const consent = await post("/oauth2/consent", { accept: true, oauth_query: consentQuery }, session.jar);
+  assert.equal(consent.status, 200, `consent failed: ${JSON.stringify(consent.json)}`);
+
+  const callbackUrl = consent.json.url as string;
+  assert.ok(callbackUrl.startsWith(`${CC_REDIRECT}?`), `expected https callback, got ${callbackUrl}`);
+  const callback = new URL(callbackUrl);
+  assert.equal(callback.searchParams.get("state"), state);
+  const code = callback.searchParams.get("code");
+  assert.ok(code, "callback must carry a code");
+
+  const result = await postForm("/oauth2/token", {
+    grant_type: "authorization_code", client_id: CC_CLIENT_ID, code, code_verifier: verifier, redirect_uri: CC_REDIRECT,
+  });
+  assert.equal(result.status, 200, `token exchange failed: ${JSON.stringify(result.json)}`);
+  assert.equal(result.json.refresh_token, undefined, "this client must not be issued a refresh token");
+  assert.equal("refresh_token" in result.json, false);
+  const payload = assertValidIdToken(result.json.id_token, { aud: CC_CLIENT_ID, nonce }, jwk);
+  assert.equal(payload.aud, CC_CLIENT_ID);
+});
+
+test("pilothouse-cloud-console rejects unregistered redirect_uris at authorize", async () => {
+  for (const redirectUri of [
+    "https://evil.example/auth/callback",
+    "https://cloud-console.idoris.ai/other",
+    "https://cloud-console.idoris.ai/",
+    "https://cloud-console.idoris.ai/auth/callback?x=1",
+    "http://cloud-console.idoris.ai/auth/callback",
+    "http://127.0.0.1:5173/auth/callback",
+  ]) {
+    const res = await fetch(ccAuthorizeUrl(redirectUri), { redirect: "manual" });
+    const location = res.headers.get("location") ?? "";
+    const body = res.status === 200 ? JSON.stringify(await res.json().catch(() => null)) : "";
+    assert.ok(
+      res.status !== 429 && !location.includes("/sign-in") && !body.includes("/sign-in"),
+      `${redirectUri} must not reach the sign-in page (status ${res.status}, location ${location}, body ${body})`,
+    );
+  }
+});
+
 test("web callback config: bad entries fail at startup, good ones pass", async () => {
   const { resolveCommunityTownRedirectUris } = await import("../src/trusted-clients.ts");
   for (const bad of [
