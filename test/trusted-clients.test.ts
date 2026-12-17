@@ -8,6 +8,8 @@ import {
   PILOTHOUSE_CLOUD_CONSOLE_CLIENT_ID,
   PILOTHOUSE_CLOUD_CONSOLE_POST_LOGOUT_REDIRECT_URI,
   PILOTHOUSE_CLOUD_CONSOLE_REDIRECT_URI,
+  PILOTHOUSE_MY_POST_LOGOUT_REDIRECT_URI,
+  PILOTHOUSE_MY_REDIRECT_URI,
   createFirstPartyClientDiscovery,
   resolveAirAccountDemoRedirectUris,
   resolveCommunityTownRedirectUris,
@@ -56,7 +58,7 @@ test("other web clients keep the /auth/callback-only rule", () => {
 });
 
 test("pilothouse-cloud-console defaults to its https callback and accepts the same web rules", () => {
-  assert.deepEqual(resolvePilothouseCloudConsoleRedirectUris(undefined), [PILOTHOUSE_CLOUD_CONSOLE_REDIRECT_URI]);
+  assert.deepEqual(resolvePilothouseCloudConsoleRedirectUris(undefined), [PILOTHOUSE_CLOUD_CONSOLE_REDIRECT_URI, PILOTHOUSE_MY_REDIRECT_URI]);
   assert.deepEqual(
     resolvePilothouseCloudConsoleRedirectUris(
       "https://cloud-console.idoris.ai/auth/callback,http://127.0.0.1:5173/auth/callback",
@@ -85,8 +87,8 @@ test("pilothouse-cloud-console is public PKCE with consent, openid and email, an
   assert.deepEqual(record.scopes, ["openid", "email"]);
   assert.deepEqual(record.grantTypes, ["authorization_code"]);
   assert.equal(record.enableEndSession, true);
-  assert.deepEqual(record.postLogoutRedirectUris, [PILOTHOUSE_CLOUD_CONSOLE_POST_LOGOUT_REDIRECT_URI]);
-  assert.deepEqual(record.redirectUris, [PILOTHOUSE_CLOUD_CONSOLE_REDIRECT_URI]);
+  assert.deepEqual(record.postLogoutRedirectUris, [PILOTHOUSE_CLOUD_CONSOLE_POST_LOGOUT_REDIRECT_URI, PILOTHOUSE_MY_POST_LOGOUT_REDIRECT_URI]);
+  assert.deepEqual(record.redirectUris, [PILOTHOUSE_CLOUD_CONSOLE_REDIRECT_URI, PILOTHOUSE_MY_REDIRECT_URI]);
 
   const town = await discovery.resolve(ctx as never, COMMUNITY_TOWN_CLIENT_ID, null);
   assert.deepEqual(town?.scopes, ["openid", "offline_access"]);

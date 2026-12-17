@@ -32,6 +32,14 @@ export const PILOTHOUSE_CLOUD_CONSOLE_REDIRECT_URI = "https://cloud-console.idor
  * Not a code callback, so it is not passed through {@link resolveWebRedirectUris}.
  */
 export const PILOTHOUSE_CLOUD_CONSOLE_POST_LOGOUT_REDIRECT_URI = "https://cloud-console.idoris.ai/";
+/**
+ * The iDoris member center (my.idoris.ai) is another Pilothouse web site and
+ * signs in through this same client: one web client for the Pilothouse web
+ * sites, so its callback is a second default redirect URI and its home page
+ * a second logout target.
+ */
+export const PILOTHOUSE_MY_REDIRECT_URI = "https://my.idoris.ai/auth/callback";
+export const PILOTHOUSE_MY_POST_LOGOUT_REDIRECT_URI = "https://my.idoris.ai/";
 
 export const AIRACCOUNT_DEMO_CLIENT_ID = "airaccount-demo-web";
 /** Default web callback of the AirAccount demo client; override with AIRACCOUNT_DEMO_REDIRECT_URIS (comma separated). */
@@ -91,11 +99,11 @@ export function resolvePilothouseRedirectUri(raw?: string): string {
  */
 export function resolveWebRedirectUris(
   raw: string | undefined,
-  fallback: string,
+  fallback: string | readonly string[],
   name: string,
   paths: readonly string[] = [WEB_CALLBACK_PATH],
 ): string[] {
-  const list = raw?.trim() ? raw.split(",").map((item) => item.trim()) : [fallback];
+  const list = raw?.trim() ? raw.split(",").map((item) => item.trim()) : typeof fallback === "string" ? [fallback] : [...fallback];
   const fail = (item: string): never => {
     throw new Error(
       `${name} must be comma-separated https://<host>{${paths.join("|")}} URLs (http only for 127.0.0.1/localhost), got entry: ${item || "(empty)"}`,
@@ -133,7 +141,11 @@ export function resolveCommunityTownRedirectUris(raw?: string): string[] {
 }
 
 export function resolvePilothouseCloudConsoleRedirectUris(raw?: string): string[] {
-  return resolveWebRedirectUris(raw, PILOTHOUSE_CLOUD_CONSOLE_REDIRECT_URI, "PILOTHOUSE_CLOUD_CONSOLE_REDIRECT_URIS");
+  return resolveWebRedirectUris(
+    raw,
+    [PILOTHOUSE_CLOUD_CONSOLE_REDIRECT_URI, PILOTHOUSE_MY_REDIRECT_URI],
+    "PILOTHOUSE_CLOUD_CONSOLE_REDIRECT_URIS",
+  );
 }
 
 export function resolveAirAccountDemoRedirectUris(raw?: string): string[] {
@@ -193,7 +205,7 @@ export const FIRST_PARTY_CLIENTS: readonly FirstPartyClientSpec[] = [
     // profile stays unregistered. email is the OIDC email scope.
     scopes: ["openid", "email"],
     grantTypes: ["authorization_code"],
-    postLogoutRedirectUris: [PILOTHOUSE_CLOUD_CONSOLE_POST_LOGOUT_REDIRECT_URI],
+    postLogoutRedirectUris: [PILOTHOUSE_CLOUD_CONSOLE_POST_LOGOUT_REDIRECT_URI, PILOTHOUSE_MY_POST_LOGOUT_REDIRECT_URI],
     enableEndSession: true,
     redirectUris: (env) => resolvePilothouseCloudConsoleRedirectUris(env.PILOTHOUSE_CLOUD_CONSOLE_REDIRECT_URIS),
   },

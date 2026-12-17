@@ -27,7 +27,7 @@ iDoris 的统一登录服务（Passport）。纯 [Better Auth](https://www.bette
 | `ENVIRONMENT` | `local` 时放宽限流；生产保持 3 次/60 秒 |
 | `PILOTHOUSE_REDIRECT_URI` | Pilothouse 原生回调地址，默认 `dev.pilothouse.passport:/callback`；只接受「反向域名 scheme + `:/callback`」的无 host 格式（如本地预览构建用 `dev.pilothouse.preview:/callback`），非法值启动时报错 |
 | `COMMUNITY_TOWN_REDIRECT_URIS` | Community Town 网页回调，逗号分隔可多个，默认 `https://town.aastar.io/auth/callback`；每项必须是 `https://<host>/auth/callback`（仅 `127.0.0.1` / `localhost` 允许 `http:`，供本地开发），不得带用户名密码、query、hash（末尾单独的 `?`、`#` 也不行），且须与规范化形式一致，非法值启动时报错。回环 `http:` 回调只在 `ENVIRONMENT=local` 时可用，其他环境（含未设置）里配置了也会在授权时被拒 |
-| `PILOTHOUSE_CLOUD_CONSOLE_REDIRECT_URIS` | Pilothouse Cloud 管理网页的授权码回调，规则与 `COMMUNITY_TOWN_REDIRECT_URIS` 相同，默认 `https://cloud-console.idoris.ai/auth/callback`。登出跳回地址不走这个变量，固定为 `https://cloud-console.idoris.ai/` |
+| `PILOTHOUSE_CLOUD_CONSOLE_REDIRECT_URIS` | Pilothouse Cloud 管理网页的授权码回调，规则与 `COMMUNITY_TOWN_REDIRECT_URIS` 相同，默认 `https://cloud-console.idoris.ai/auth/callback` 和会员中心 `https://my.idoris.ai/auth/callback`（两个 Pilothouse 网站共用这个网页客户端）。登出跳回地址不走这个变量，固定为 `https://cloud-console.idoris.ai/` 和 `https://my.idoris.ai/` |
 | `AIRACCOUNT` | 仅当值恰好为 `on` 时启用 AirAccount Passkey 登录；其他任何值（含未设置）行为与开关前一致 |
 | `ADMIN_EMAILS` | 社区审核管理员，逗号分隔，邮箱须已验证，匹配时忽略大小写。仅用 Worker secret 保存，部署检查禁止写入任何 `vars` 块。未配置时仍接收申请，管理员页面返回 404，日志会提示通知未发送 |
 | `AIRACCOUNT_RP_ID` | AirAccount 的 WebAuthn rpId，默认 `aastar.io`（仅 `ENVIRONMENT=local` 可覆盖）；本地测试用 `localhost` |
@@ -149,7 +149,7 @@ Pilothouse Cloud 管理网页是第一方公开客户端（`kind: web`），写�
 | 参数 | 值 |
 | --- | --- |
 | client_id | `pilothouse-cloud-console` |
-| redirect_uri | `https://cloud-console.idoris.ai/auth/callback`（可用 `PILOTHOUSE_CLOUD_CONSOLE_REDIRECT_URIS` 配多个，校验与 Community Town 相同） |
+| redirect_uri | `https://cloud-console.idoris.ai/auth/callback`、`https://my.idoris.ai/auth/callback`（会员中心共用本客户端；可用 `PILOTHOUSE_CLOUD_CONSOLE_REDIRECT_URIS` 配多个，校验与 Community Town 相同） |
 | 授权端点 | `https://passport.idoris.ai/api/auth/oauth2/authorize` |
 | 令牌端点 | `https://passport.idoris.ai/api/auth/oauth2/token` |
 | token_endpoint_auth_method | `none`（无 secret） |
@@ -157,7 +157,7 @@ Pilothouse Cloud 管理网页是第一方公开客户端（`kind: web`），写�
 | grant types | `authorization_code` |
 | scope | `openid email` |
 | 同意页 | 需要（`/consent`） |
-| post_logout_redirect_uri | `https://cloud-console.idoris.ai/`（官方字段 `postLogoutRedirectUris`；`enableEndSession: true`，否则 end-session 拒绝该客户端） |
+| post_logout_redirect_uri | `https://cloud-console.idoris.ai/`、`https://my.idoris.ai/`（官方字段 `postLogoutRedirectUris`；`enableEndSession: true`，否则 end-session 拒绝该客户端） |
 
 换票与 Community Town 相同，只是请求的 scope 是 `openid` 或 `openid email`，响应里有 id_token、没有 refresh_token。id_token 的 `aud` 是 `pilothouse-cloud-console`。因为 `enableEndSession` 为真，这份 id_token 带 `sid`。scope 含 `email` 时另有 `email` 与 `email_verified`。
 
