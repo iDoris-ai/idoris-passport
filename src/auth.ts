@@ -3,6 +3,7 @@ import { APIError, createAuthMiddleware } from "better-auth/api";
 import { emailOTP, jwt } from "better-auth/plugins";
 import { oauthProvider } from "@better-auth/oauth-provider";
 import { airAccount, airAccountWalletClaims, WALLET_SCOPE } from "@aastar/better-auth-airaccount";
+import { signInCodeEmail } from "./email/messages.ts";
 import { sendResendEmail } from "./email/resend.ts";
 import { createCommunityClientDiscovery, createFirstPartyClientDiscovery, isLoopbackHttpRedirect, resolveFirstPartyClients } from "./trusted-clients.ts";
 
@@ -231,9 +232,7 @@ export function authOptions(
             from: env.MAIL_FROM,
             to: email,
             subject: language === "zh" ? `你的 ${brand} 登录验证码` : `Your ${brand} sign-in code`,
-            text: language === "zh"
-              ? `你的 ${brand} 登录验证码是 ${otp}，10 分钟内有效。如果不是你本人操作，请忽略此邮件。`
-              : `Your ${brand} sign-in code is ${otp}. It expires in 10 minutes. If you did not request it, ignore this email.`,
+            ...signInCodeEmail(env.MAIL_FROM, brand, language, otp),
             tag: "idoris_sign_in_otp",
             endpoint: env.RESEND_API_URL,
           });
