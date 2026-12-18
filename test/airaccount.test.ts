@@ -15,7 +15,7 @@ const AUTH = `${BASE}/api/auth`;
 const DEMO_CLIENT_ID = "airaccount-demo-web";
 const DEMO_REDIRECT_URI = `${BASE}/auth/callback`;
 
-type Mail = { to?: string[]; subject?: string; text?: string };
+type Mail = { to?: string[]; subject?: string; text?: string; html?: string };
 
 function b64url(buf: Buffer | string): string {
   return Buffer.from(buf).toString("base64url");
@@ -232,6 +232,11 @@ test("BRAND_NAME (AAStar in this phase) replaces iDoris on pages and in the sign
   const mail = await latestMail(email);
   assert.equal(mail?.subject, "Your AAStar sign-in code");
   assert.ok(mail?.text?.startsWith("Your AAStar sign-in code is "), "mail body must carry the brand");
+  const otp = mail?.text?.match(/\b(\d{6})\b/)?.[1];
+  assert.ok(otp && mail?.html?.includes(otp), "the HTML body must carry the same code");
+  assert.ok(mail?.html?.includes('<span style="font-weight:700;color:#fff">AAStar</span>'), "the footer carries the brand");
+  assert.doesNotMatch(mail?.html ?? "", /<img|Doris|Cherry/, "only the iDoris brand shows Doris and Cherry");
+  assert.ok(mail?.text?.endsWith("Sender: no-reply@idoris.ai."), "the footer names the configured sender");
 });
 
 test("sign-in page offers the AirAccount button when AIRACCOUNT=on", async () => {
