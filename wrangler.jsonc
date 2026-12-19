@@ -5,6 +5,8 @@
   "compatibility_date": "2026-11-01",
   "account_id": "7bf23342f21baa5ebfc7bc7b74f5a1f2",
   "workers_dev": false,
+  // Workers Logs: request logs and console output, kept a few days, to trace sign-in problems.
+  "observability": { "enabled": true },
   "routes": [{ "pattern": "passport.idoris.ai", "custom_domain": true }],
   "d1_databases": [
     {
