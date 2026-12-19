@@ -356,7 +356,7 @@ test("authorization code is single-use", async () => {
   assert.equal(replay.json?.error, "invalid_grant");
 });
 
-test("refresh token rotation invalidates the old token; replay revokes the whole family", async () => {
+test("refresh token rotation: the old token replays the same response within the grace hour and keeps the family alive", async () => {
   const { code, verifier } = await loginAndAuthorize(freshEmail());
   const token = await exchangeCode(code, verifier);
   assert.equal(token.status, 200);
@@ -368,11 +368,17 @@ test("refresh token rotation invalidates the old token; replay revokes the whole
   const rt2 = rotated.json.refresh_token;
   assert.ok(rt2 && rt2 !== rt1, "rotation must issue a new refresh token");
 
-  const oldReplay = await refresh(rt1);
-  assert.equal(oldReplay.status, 400, `the rotated-out token must be invalid: ${JSON.stringify(oldReplay.json)}`);
+  // A client that lost the reply retries with rt1: it gets the same answer back,
+  // not invalid_grant, and nobody is signed out.
+  const retry = await refresh(rt1);
+  assert.equal(retry.status, 200, `a retry with the rotated token inside the grace hour must succeed: ${JSON.stringify(retry.json)}`);
+  assert.equal(retry.json.refresh_token, rt2, "the retry must replay the same refresh token, not mint another one");
+  assert.equal(retry.json.access_token, rotated.json.access_token, "the retry must replay the same access token");
 
-  const afterReplay = await refresh(rt2);
-  assert.equal(afterReplay.status, 400, `replaying a rotated token must revoke the whole family: ${JSON.stringify(afterReplay.json)}`);
+  const next = await refresh(rt2);
+  assert.equal(next.status, 200, `the family must stay alive after a replay inside the grace hour: ${JSON.stringify(next.json)}`);
+  const rt3 = next.json.refresh_token;
+  assert.ok(rt3 && rt3 !== rt2);
 });
 
 test("authorize with an unregistered redirect_uri never enters the sign-in page", async () => {
