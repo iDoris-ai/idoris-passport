@@ -9,7 +9,7 @@ iDoris 的统一登录服务（Passport）。纯 [Better Auth](https://www.bette
 - 邮箱验证码登录：6 位数字码，10 分钟有效，5 次尝试机会，验证码以哈希形式存库，通过 Resend HTTP API 发送。
 - OIDC Provider：`authorization_code` + `refresh_token` 授权码流程，强制 PKCE S256，id_token 用 EdDSA（Ed25519）签名，公钥通过 `/api/auth/jwks` 发布，发现文档在 `/.well-known/openid-configuration`。
 - 登录页 `/sign-in`、同意页 `/consent`：中英双语，无外部资源。同意后跳回授权请求里签名过的 redirect_uri；跳转目标只有三类：本源站的 `/consent`、`/sign-in`；原生 App 的自定义 scheme 回调（如 `dev.pilothouse.passport:/callback`）；网页回调（如 `https://town.aastar.io/auth/callback`）。后两类去掉 query / hash 后必须与本次已签名授权请求的 redirect_uri 完全一致才会跳转，其余 http(s) 地址一律拒绝；`javascript:` / `data:` / `blob:` / `file:` 一律拒绝。页面带 CSP（含 `frame-ancestors 'none'`）和 `X-Frame-Options: DENY`。
-- 第一方客户端登记：Pilothouse macOS（native）、Community Town 网页（web）与 Pilothouse Cloud 管理网页（web）以代码声明的客户端表登记（见下），会话用户无法通过 `/oauth2/create-client` 等接口登记、修改、删除、轮换或列出任何 OAuth 客户端（官方 `clientPrivileges` 全部拒绝）；provider 提供 `openid`、`offline_access`、`email` 三个 scope（开启 AirAccount 时再加 `wallet`）。`profile` 不在其中。某个客户端没有登记的 scope，authorize 端点以 `invalid_scope` 拒绝：因此只有 `pilothouse-cloud-console` 能申请 `email`，`pilothouse-macos`、`community-town-web`、`airaccount-demo-web` 申请 `email` 仍会被拒。
+- 第一方客户端登记：Pilothouse macOS（native）、Community Town 网页（web）与 Pilothouse Cloud 管理网页（web）以代码声明的客户端表登记（见下），会话用户无法通过 `/oauth2/create-client` 等接口登记、修改、删除、轮换或列出任何 OAuth 客户端（官方 `clientPrivileges` 全部拒绝）；provider 提供 `openid`、`offline_access`、`email` 三个 scope（开启 AirAccount 时再加 `wallet`）。`profile` 不在其中。某个客户端没有登记的 scope，authorize 端点以 `invalid_scope` 拒绝：因此只有 `nextstop-web` 和 `pilothouse-cloud-console` 能申请 `email`，`pilothouse-macos`、`community-town-web`、`airaccount-demo-web` 申请 `email` 仍会被拒。
 - 发信失败会让发码接口返回错误，不会回成功；日志只输出 warn 及以上，不记录验证码、令牌、cookie。
 - **AirAccount Passkey 登录（开关式）**：仅当 `AIRACCOUNT=on` 时启用。启用后登录页多一个「用 AirAccount 登录」按钮（WebAuthn discoverable credential，`rpId` 默认为 `aastar.io`），另有 `/airaccount` 页面用于查看/绑定 Passkey（绑定需要已登录且会话足够新鲜）；OIDC 的 scope 多出 `wallet`（携带链上地址 claim，目前插件第一阶段 address 为空，不会出 claim）；第一方客户端多一个 `airaccount-demo-web`。开关为其他任何值（含未设置）时，插件不注册、页面无按钮、`/airaccount` 404、`wallet` scope 以 `invalid_scope` 拒绝，认证行为和接口与 main 一致（migration 0001 会建一张开关关闭时不读写的表）。实现依赖插件包 `@aastar/better-auth-airaccount`。
 
@@ -213,3 +213,5 @@ test/communities.test.ts         社区申请与审核端到端测试（第三�
 test/airaccount.test.ts         AirAccount Passkey 端到端测试（开关打开，第三阶段）
 test/authenticator.ts            软件 WebAuthn 认证器（来自插件仓库 test/authenticator.ts）
 ```
+
+NextStop (`nextstop-web`) 使用授权码、PKCE 和 `openid email`。回调为 https://nextstop.im/auth/callback。本地环境仅允许 http://127.0.0.1:8801/auth/callback 。
