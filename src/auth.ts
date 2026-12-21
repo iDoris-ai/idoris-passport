@@ -91,11 +91,7 @@ export interface EnabledSocialProvider {
   name: string;
 }
 
-/**
- * Which Better Auth social providers this deployment turns on. A provider is
- * present only when both its client id and secret are set. The sign-in page
- * lists whatever this returns; it does not name providers itself.
- */
+/** Google and GitHub entries for Better Auth, when each pair of env vars is set. */
 export function socialProviders(env: SocialEnv) {
   const providers: NonNullable<BetterAuthOptions["socialProviders"]> = {};
   if (env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET) {

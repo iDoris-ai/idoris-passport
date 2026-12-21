@@ -26,6 +26,8 @@ test("sign-in page renders one button per configured provider and posts to Bette
   assert.match(page, /Continue with GitHub/);
   assert.match(page, /\/sign-in\/social/);
   assert.match(page, /oauth_query/);
+  assert.match(page, /url\.protocol !== "https:"/);
+  assert.match(page, /window\.location\.assign\(target\)/);
   assert.match(page, /data-social="google"[^>]*>[\s\S]*fill="#FFC107"/);
   assert.match(page, /data-social="github"[^>]*>[\s\S]*M8 0C3\.58/);
   assert.doesNotMatch(page, /accounts\.google\.com/);
