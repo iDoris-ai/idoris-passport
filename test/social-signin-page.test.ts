@@ -12,7 +12,22 @@ test("sign-in page hides social buttons when no provider is configured", async (
   assert.equal(page.includes("data-social"), false);
   assert.equal(page.includes("sign-in/social"), false);
   assert.match(page, /class="mascot"[^>]*alt="Doris"/);
-  assert.match(page, /src="\/brand\/logo.webp"/);
+  assert.match(page, /src="\/brand\/doris.webp"/);
+  assert.equal(page.includes("/brand/logo.webp"), false);
+  assert.match(page, /<p class="brand">iDoris Passport<\/p>/);
+  assert.match(page, /<h1>Sign in<\/h1>/);
+  assert.match(page, /<title>Sign in · iDoris Passport<\/title>/);
+  assert.equal(page.includes("Sign in to iDoris"), false);
+});
+
+test("iDoris sign-in in Chinese names Passport and does not say sign in to iDoris", async () => {
+  const page = await signInPage(new Request("https://passport.idoris.ai/sign-in", {
+    headers: { "accept-language": "zh-CN" },
+  }), false, "iDoris").text();
+  assert.match(page, /<h1>登录<\/h1>/);
+  assert.match(page, /<title>登录 · iDoris Passport<\/title>/);
+  assert.equal(page.includes("登录 iDoris"), false);
+  assert.match(page, /"signIn":"登录"/);
 });
 
 test("sign-in page renders one button per configured provider and posts to Better Auth", async () => {
@@ -45,6 +60,22 @@ test("an unlisted provider stays a text button, and AAStar sign-in has no Doris 
   assert.equal(aastar.includes("iDoris"), false);
   const consent = await consentPage(new Request("https://passport.idoris.ai/consent"), "iDoris").text();
   assert.doesNotMatch(consent, /class="mascot"/);
+});
+
+test("a provider error is kept out of the signed oauth query and the error callback", async () => {
+  const page = await html(
+    [{ id: "google", name: "Google" }],
+    "?client_id=pilothouse-macos&redirect_uri=dev.pilothouse.passport%3A%2Fcallback&sig=abc&error=access_denied&error_description=The+user+denied&error_uri=https%3A%2F%2Fexample.invalid%2Fe",
+  );
+  const attr = page.match(/data-oauth-query="([^"]*)"/)?.[1] ?? "";
+  const query = attr.replace(/&amp;/g, "&");
+  assert.equal(query.includes("error"), false);
+  assert.equal(new URLSearchParams(query).get("client_id"), "pilothouse-macos");
+  assert.match(query, /sig=abc/);
+  const callback = page.match(/errorCallbackURL: ("(?:\\.|[^"\\])*")/)?.[1] ?? "";
+  assert.equal(callback.includes("error"), false);
+  assert.match(callback, /client_id=pilothouse-macos/);
+  assert.match(page, /Sign-in was cancelled/);
 });
 
 test("enabledSocialProviders follows Better Auth names and requires both credentials", () => {

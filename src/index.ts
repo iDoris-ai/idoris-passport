@@ -1,5 +1,5 @@
 import { AUTH_PATH, airAccountEnabled, brandName, createAuth, enabledSocialProviders, type Env } from "./auth.ts";
-import { BRAND_LOGO_PATH, logoResponse } from "./brand-assets.ts";
+import { BRAND_LOGO_PATH, DORIS_MASCOT_PATH, brandLogo, logoResponse } from "./brand-assets.ts";
 import { communities } from "./communities.ts";
 import { listedSites, verifiedClient } from "./community-applications.ts";
 import { homePage } from "./home.ts";
@@ -17,6 +17,13 @@ export default {
     const airaccount = airAccountEnabled(env);
     const brand = brandName(env);
     if (url.pathname === "/sign-in") return signInPage(request, airaccount, brand, enabledSocialProviders(env));
+    if (request.method === "GET" && url.pathname === DORIS_MASCOT_PATH) {
+      const doris = brandLogo("iDoris");
+      if (!doris) return new Response("Not found", { status: 404 });
+      return new Response(doris, {
+        headers: { "Content-Type": "image/webp", "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff" },
+      });
+    }
     if (request.method === "GET" && url.pathname === BRAND_LOGO_PATH) {
       return logoResponse(brand) ?? new Response("Not found", { status: 404 });
     }

@@ -401,9 +401,10 @@ test("with AIRACCOUNT off (this phase), AirAccount surfaces are absent and walle
     }
   }
   assert.equal((await fetch(BASE + "/brand/logo.webp", { method: "POST" })).status, 404);
-  const logo = await fetch(BASE + "/brand/logo.webp");
+  const logo = await fetch(BASE + "/brand/doris.webp");
   assert.equal(logo.status, 200, "iDoris sign-in mascot is served with AIRACCOUNT off");
   assert.equal(logo.headers.get("content-type"), "image/webp");
+  assert.equal(logo.headers.get("cache-control"), "no-cache");
   // The /airaccount page does not exist.
   const page = await fetch(`${BASE}/airaccount`);
   assert.equal(page.status, 404, `/airaccount must 404 while AIRACCOUNT is off, got ${page.status}`);
