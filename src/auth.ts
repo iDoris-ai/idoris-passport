@@ -1,4 +1,5 @@
 import { betterAuth, type BetterAuthOptions } from "better-auth";
+import { socialProviders as builtinSocialProviders } from "better-auth/social-providers";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { emailOTP, jwt } from "better-auth/plugins";
 import { oauthProvider } from "@better-auth/oauth-provider";
@@ -82,12 +83,20 @@ export function normalizeEmail(value: unknown): string | null {
   return email.length <= 254 && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ? email : null;
 }
 
+type SocialEnv = Partial<Pick<Env, "GOOGLE_CLIENT_ID" | "GOOGLE_CLIENT_SECRET" | "GITHUB_CLIENT_ID" | "GITHUB_CLIENT_SECRET">>;
+
+/** A provider the sign-in page can offer. `name` comes from Better Auth. */
+export interface EnabledSocialProvider {
+  id: string;
+  name: string;
+}
+
 /**
- * Social providers are configured purely from env vars; with none set the
- * object is empty and no social button is offered. Add a provider here when
- * its credentials arrive.
+ * Which Better Auth social providers this deployment turns on. A provider is
+ * present only when both its client id and secret are set. The sign-in page
+ * lists whatever this returns; it does not name providers itself.
  */
-export function socialProviders(env: Env) {
+export function socialProviders(env: SocialEnv) {
   const providers: NonNullable<BetterAuthOptions["socialProviders"]> = {};
   if (env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET) {
     providers.google = { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET };
@@ -96,6 +105,15 @@ export function socialProviders(env: Env) {
     providers.github = { clientId: env.GITHUB_CLIENT_ID, clientSecret: env.GITHUB_CLIENT_SECRET };
   }
   return providers;
+}
+
+/** Configured providers, with the display name Better Auth gives each one. */
+export function enabledSocialProviders(env: SocialEnv): EnabledSocialProvider[] {
+  const factories = builtinSocialProviders as unknown as Record<string, (options: { clientId: string; clientSecret: string }) => { name?: string }>;
+  return Object.keys(socialProviders(env)).map((id) => ({
+    id,
+    name: factories[id]?.({ clientId: "configured", clientSecret: "configured" }).name || id,
+  }));
 }
 
 /**
