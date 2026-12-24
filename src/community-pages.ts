@@ -20,7 +20,7 @@ const copy = {
     pending: "待审核", approved: "已通过", rejected: "已拒绝", disabled: "已停用",
     review: "社区接入审核", reason: "拒绝理由", approve: "通过", reject: "拒绝", disable: "停用客户端",
     created: "提交时间", updated: "更新时间", reviewed: "审核时间", reviewer: "审核人 ID",
-    id: "申请 ID", user: "申请人 ID", yes: "是", no: "否",
+    id: "申请 ID", user: "申请人 ID", yes: "是", no: "否", pick: "点左侧一条申请查看详情",
   },
   en: {
     title: "Apply to use AirAccount", login: "Sign in to Passport with email",
@@ -38,7 +38,7 @@ const copy = {
     pending: "Pending", approved: "Approved", rejected: "Rejected", disabled: "Disabled",
     review: "Review community applications", reason: "Rejection reason", approve: "Approve", reject: "Reject", disable: "Disable client",
     created: "Submitted", updated: "Updated", reviewed: "Reviewed", reviewer: "Reviewer ID",
-    id: "Application ID", user: "Applicant ID", yes: "Yes", no: "No",
+    id: "Application ID", user: "Applicant ID", yes: "Yes", no: "No", pick: "Pick an application on the left to see its details",
   },
 };
 
@@ -134,10 +134,55 @@ export function notAdminPage(language: Language, brand: string, email: string) {
   return page(language, zh ? "需要管理员账号" : "Admin account required", "", body, script, false, brand, { logo: true });
 }
 
+const adminStyle = `
+  .review{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:20px;margin-top:16px;align-items:start}
+  @media (max-width:820px){.review{grid-template-columns:1fr}}
+  .list{border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  .list h2{margin:0;padding:8px 14px;font-size:12.5px;color:var(--muted);background:var(--bg);border-bottom:1px solid var(--line)}
+  button.row{display:grid;grid-template-columns:1fr auto;gap:2px 10px;width:100%;min-height:0;margin:0;padding:10px 14px;border:0;
+    border-bottom:1px solid var(--line);border-radius:0;background:var(--card)!important;color:var(--fg)!important;text-align:left;font-weight:400}
+  button.row:hover{background:var(--bg)!important}
+  button.row[aria-current=true]{background:#fff4ec!important;box-shadow:inset 3px 0 0 var(--brand)}
+  .row strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .row small{color:var(--muted);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .pill{justify-self:end;font-size:12px;font-weight:600;padding:1px 8px;border-radius:10px;background:var(--bg);border:1px solid var(--line)}
+  .pill.pending,.pill.provisioning{background:#fff4ec;border-color:#f3c3a3;color:#a43a12}
+  .pill.approved{background:#e7f6ee;border-color:#b5e2c8;color:#0a7a43}
+  .detail{border:1px solid var(--line);border-radius:12px;padding:4px 18px 16px;position:sticky;top:16px}
+  .detail article{border-top:0;margin-top:0}
+  .detail .placeholder{color:var(--muted);margin:14px 0}
+  body{align-items:flex-start;padding:24px 0}
+  form[method=get]{grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:end;max-width:560px}
+  form[method=get] button{width:auto;min-height:42px;margin:0}`;
+
+const adminScript = `
+const rows = [...document.querySelectorAll("button.row")];
+function select(id, scroll) {
+  for (const row of rows) row.setAttribute("aria-current", String(row.dataset.id === id));
+  for (const item of document.querySelectorAll(".detail article")) item.hidden = item.dataset.id !== id;
+  const placeholder = document.querySelector(".detail .placeholder");
+  if (placeholder) placeholder.hidden = Boolean(id);
+  if (scroll && window.matchMedia("(max-width:820px)").matches) document.querySelector(".detail").scrollIntoView({ behavior: "smooth" });
+}
+rows.forEach((row) => row.addEventListener("click", () => {
+  history.replaceState(null, "", "#" + row.dataset.id);
+  select(row.dataset.id, true);
+}));
+const wanted = location.hash.slice(1);
+select(rows.some((row) => row.dataset.id === wanted) ? wanted : rows[0]?.dataset.id, false);
+`;
+
 export function adminPage(language: Language, brand: string, rows: Row[], q = "") {
   const t = copy[language];
-  const content = rows.map((row) => {
-    const details = [
+  const status = (row: Row) => row.disabled ? t.disabled : t[row.status];
+  const host = (row: Row) => { try { return new URL(row.websiteUrl).host; } catch { return row.websiteUrl; } };
+  const open = (row: Row) => row.status === "pending" || row.status === "provisioning";
+  const item = (row: Row) => `<button type="button" class="row" data-id="${escape(row.id)}">
+      <strong>${escape(row.communityName)}</strong><span class="pill ${row.disabled ? "disabled" : row.status}">${status(row)}</span>
+      <small>${escape(host(row))}</small><small>${escape(row.createdAt.slice(0, 10))}</small></button>`;
+  const group = (title: string, items: Row[]) => items.length ? `<h2>${title} · ${items.length}</h2>${items.map(item).join("")}` : "";
+  const details = rows.map((row) => {
+    const fields = [
       [t.contact, row.contactEmail], [t.description, row.description], [t.site, row.websiteUrl],
       [t.callbacks, JSON.parse(row.redirectUris).join("\n")], [t.logo, row.logoUrl], [t.listing, row.listPublicly ? t.yes : t.no],
       [t.created, row.createdAt], [t.updated, row.updatedAt], [t.reviewed, row.reviewedAt], [t.reviewer, row.reviewedBy],
@@ -149,12 +194,16 @@ export function adminPage(language: Language, brand: string, rows: Row[], q = ""
       <button value="reject" class="secondary">${t.reject}</button></div>`
       : canRetry(row) ? `<button value="approve">${t.retry}</button>`
       : row.status === "approved" && row.disabled === 0 ? `<button value="disable" class="secondary">${t.disable}</button>` : "";
-    return `<article>${summary(row, t)}
-      <dl>${details.map(([key, value]) => `<dt>${key}</dt><dd>${escape(value ?? "—")}</dd>`).join("")}</dl>
+    return `<article data-id="${escape(row.id)}" hidden>${summary(row, t)}
       ${controls ? `<form data-path="/admin/communities/${encodeURIComponent(row.id)}">${controls}<span role="alert"></span></form>` : ""}
+      <dl>${fields.map(([key, value]) => `<dt>${key}</dt><dd>${escape(value ?? "—")}</dd>`).join("")}</dl>
     </article>`;
   }).join("");
   const search = `<form method="get"><label>${t.lookup}<input name="q" value="${escape(q)}"></label>
     <button type="submit">${t.search}</button></form>`;
-  return page(language, t.review, "", search + (content || t.empty), postScript, false, brand, { logo: true, wide: true });
+  const body = rows.length ? `<div class="review">
+    <nav class="list">${group(t.open, rows.filter(open))}${group(t.history, rows.filter((row) => !open(row)))}</nav>
+    <section class="detail"><p class="placeholder">${t.pick}</p>${details}</section></div>` : `<p>${t.empty}</p>`;
+  return page(language, t.review, "", search + body, adminScript + postScript, false, brand,
+    { logo: true, width: 1120, style: adminStyle });
 }
