@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { enabledSocialProviders } from "../src/auth.ts";
+import { betterAuth } from "better-auth";
+import { memoryAdapter } from "better-auth/adapters/memory";
+import { enabledSocialProviders, socialProviders } from "../src/auth.ts";
 import { consentPage, signInPage } from "../src/pages.ts";
 
 function html(providers: readonly { id: string; name: string }[], search = "") {
@@ -76,6 +78,23 @@ test("a provider error is kept out of the signed oauth query and the error callb
   assert.equal(callback.includes("error"), false);
   assert.match(callback, /client_id=pilothouse-macos/);
   assert.match(page, /Sign-in was cancelled/);
+});
+
+test("Google and GitHub always ask which account to use", async () => {
+  const auth = betterAuth({
+    baseURL: "https://passport.idoris.ai",
+    secret: "x".repeat(32),
+    database: memoryAdapter({ user: [], session: [], account: [], verification: [] }),
+    socialProviders: socialProviders({
+      GOOGLE_CLIENT_ID: "gid", GOOGLE_CLIENT_SECRET: "gsecret", GITHUB_CLIENT_ID: "hid", GITHUB_CLIENT_SECRET: "hsecret",
+    }),
+  });
+  for (const [provider, host] of [["google", "accounts.google.com"], ["github", "github.com"]] as const) {
+    const result = await auth.api.signInSocial({ body: { provider, callbackURL: "/" } });
+    const url = new URL(result.url ?? "");
+    assert.equal(url.host, host);
+    assert.equal(url.searchParams.get("prompt"), "select_account", provider);
+  }
 });
 
 test("enabledSocialProviders follows Better Auth names and requires both credentials", () => {

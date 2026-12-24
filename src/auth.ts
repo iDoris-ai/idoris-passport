@@ -91,14 +91,19 @@ export interface EnabledSocialProvider {
   name: string;
 }
 
-/** Google and GitHub entries for Better Auth, when each pair of env vars is set. */
+/**
+ * Google and GitHub entries for Better Auth, when each pair of env vars is set.
+ * `select_account` makes the provider ask which account to use every time. On a
+ * shared computer the browser may still hold the previous person's Google or
+ * GitHub session, which would otherwise be reused without asking.
+ */
 export function socialProviders(env: SocialEnv) {
   const providers: NonNullable<BetterAuthOptions["socialProviders"]> = {};
   if (env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET) {
-    providers.google = { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET };
+    providers.google = { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET, prompt: "select_account" };
   }
   if (env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET) {
-    providers.github = { clientId: env.GITHUB_CLIENT_ID, clientSecret: env.GITHUB_CLIENT_SECRET };
+    providers.github = { clientId: env.GITHUB_CLIENT_ID, clientSecret: env.GITHUB_CLIENT_SECRET, prompt: "select_account" };
   }
   return providers;
 }
