@@ -4,6 +4,9 @@ import {
   type Application, type Auth, type Fields,
 } from "./community-applications.ts";
 import { adminPage, applyPage, notAdminPage } from "./community-pages.ts";
+import {
+  communityApprovedEmail, communityReceivedEmail, communityRejectedEmail, communityReviewEmail,
+} from "./email/messages.ts";
 import { sendResendEmail } from "./email/resend.ts";
 import { languageOf } from "./pages.ts";
 
@@ -48,12 +51,15 @@ async function readBody(request: Request, origin: string, zh: boolean): Promise<
   return error(400, zh ? "JSON 格式无效。" : "Expected a JSON object.");
 }
 
-async function notify(env: Env, to: string, tag: string, subject: string, text: string) {
+// The mail is built inside the try: a notification failure of any kind must
+// not undo a decision that is already saved.
+async function notify(env: Env, to: string, tag: string, subject: string, build: () => { text: string; html: string }) {
   try {
     if (env.RESEND_API_KEY) {
+      const mail = build();
       const result = await sendResendEmail({
         apiKey: env.RESEND_API_KEY, endpoint: env.RESEND_API_URL, from: env.MAIL_FROM, to,
-        tag, subject: brandName(env) + " · " + subject, text,
+        tag, subject: brandName(env) + " · " + subject, text: mail.text, html: mail.html,
       });
       if (result.ok) return;
     }
@@ -125,10 +131,9 @@ export async function communities(request: Request, env: Env, auth: Auth): Promi
     if (!admins.length) console.warn("No ADMIN_EMAILS configured for community review");
     await Promise.all([
       notify(env, user.email, "community_received", zh ? "社区接入申请已收到" : "Community application received",
-        zh ? "我们已收到「" + data.communityName + "」的申请，审核后将通过邮件通知你。\n" + origin + "/apply"
-          : "We received your application for " + data.communityName + ". We will email you after review.\n" + origin + "/apply"),
+        () => communityReceivedEmail(brand, env.MAIL_FROM, zh, data.communityName, origin)),
       ...admins.map((email) => notify(env, email, "community_review", "新社区接入申请 / New community application",
-        data.communityName + "\n" + origin + ADMIN_PATH + "\n登录 / Sign in\n" + origin + "/sign-in?next=" + ADMIN_PATH)),
+        () => communityReviewEmail(brand, env.MAIL_FROM, data.communityName, origin, ADMIN_PATH))),
     ]);
     return Response.json({ id: result.id, status: "pending" }, { status: 201 });
   }
@@ -156,7 +161,7 @@ export async function communities(request: Request, env: Env, auth: Auth): Promi
     ).bind(reason, user.id, new Date().toISOString(), row.id).run();
     if (!result.meta.changes) return conflict();
     await notify(env, row.contactEmail, "community_rejected", "申请未通过 / Application rejected",
-      row.communityName + "\n拒绝理由 / Reason\n" + reason + "\n" + origin + "/apply");
+      () => communityRejectedEmail(brand, env.MAIL_FROM, row.communityName, reason, origin));
     return Response.json({ status: "rejected" });
   }
 
@@ -170,9 +175,8 @@ export async function communities(request: Request, env: Env, auth: Auth): Promi
   if (!clientId) return conflict();
   const callbacks: string[] = JSON.parse(row.redirectUris);
   // The reviewer and applicant may use different languages.
-  await notify(env, row.contactEmail, "community_approved", "申请已通过 / Application approved", [
-    row.communityName, "client_id = " + clientId, "回调地址 / Redirect URIs", ...callbacks,
-    "集成步骤 / Integration steps", origin + integrationPath(clientId, row.websiteUrl, callbacks[0]), "插件 / Plugin", PLUGIN,
-  ].join("\n"));
+  await notify(env, row.contactEmail, "community_approved", "申请已通过 / Application approved", () => communityApprovedEmail(
+    brand, env.MAIL_FROM, row.communityName, clientId, callbacks, origin + integrationPath(clientId, row.websiteUrl, callbacks[0]), PLUGIN,
+  ));
   return Response.json({ status: "approved", clientId });
 }

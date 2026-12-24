@@ -1,4 +1,4 @@
-import { BRAND_LOGO_PATH } from "./brand-assets.ts";
+import { BRAND_LOGO_PATH, DORIS_MASCOT_PATH, brandLogo } from "./brand-assets.ts";
 
 export type Language = "zh" | "en";
 
@@ -18,6 +18,9 @@ const copy = {
     failed: "操作失败，请重试",
     rateLimited: "请求过于频繁，请稍后再试",
     badRedirect: "登录完成后的跳转地址无效",
+    continueWith: "用 {name} 登录",
+    providerDenied: "登录已取消，可以再试一次",
+    or: "或",
     consent: "授权确认",
     app: "应用",
     permissions: "申请的权限",
@@ -42,6 +45,9 @@ const copy = {
     failed: "Something went wrong, please try again",
     rateLimited: "Too many requests, please wait a moment",
     badRedirect: "The post-login redirect is not allowed",
+    continueWith: "Continue with {name}",
+    providerDenied: "Sign-in was cancelled. You can try again.",
+    or: "or",
     consent: "Authorize app",
     app: "Application",
     permissions: "Requested permissions",
@@ -144,15 +150,17 @@ function copyFor(language: Language, brand: string) {
 }
 
 export function page(language: Language, title: string, oauthQuery: string, content: string, script: string, managePasskeys: boolean, brand: string,
-  options: { wide?: boolean; logo?: boolean; width?: number; style?: string } = {}): Response {
+  options: { wide?: boolean; logo?: boolean; mascot?: boolean; product?: string; width?: number; style?: string } = {}): Response {
   const nonce = crypto.randomUUID();
   const t = managePasskeys ? { ...copyFor(language, brand), ...airAccountCopy[language] } : copyFor(language, brand);
+  const shown = options.product ?? brand;
+  if (options.product) t.signIn = title;
   const html = `<!doctype html>
 <html lang="${language === "zh" ? "zh-CN" : "en"}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeHtml(title)} · ${escapeHtml(brand)}</title>
+<title>${escapeHtml(title)} · ${escapeHtml(shown)}</title>
 <style nonce="${nonce}">
   :root{color-scheme:light;--bg:#f6f7f9;--fg:#1c1e21;--muted:#6b7280;--line:#e2e5ea;--card:#fff;--brand:#0b5fff}
   *{box-sizing:border-box}
@@ -168,6 +176,9 @@ export function page(language: Language, title: string, oauthQuery: string, cont
   textarea{resize:vertical;display:block}
   label{margin-top:8px;min-width:0}
   .logo{float:left;margin-right:10px;object-fit:contain}
+  .mascot{display:block;width:96px;height:105px;margin:0 auto 12px;object-fit:contain}
+  button.social{gap:10px}
+  button.social .mark{width:18px;height:18px;flex:none}
   article{border-top:1px solid var(--line);margin-top:20px;overflow-wrap:anywhere}
   article dd{white-space:pre-wrap}
   article button{width:auto;display:inline-flex}
@@ -200,8 +211,9 @@ ${brand === "AAStar" ? `  /* AAStar palette, matching the home page (colors from
 </head>
 <body>
 <main class="card" data-oauth-query="${escapeHtml(oauthQuery)}">
+  ${options.mascot ? `<img class="mascot" src="${DORIS_MASCOT_PATH}" width="96" height="105" alt="Doris">` : ""}
   ${options.logo && brand === "AAStar" ? `<a href="/"><img class="logo" src="${BRAND_LOGO_PATH}" width="48" height="48" alt="AAStar"></a>` : ""}
-  <p class="brand">${escapeHtml(brand)}</p>
+  <p class="brand">${escapeHtml(shown)}</p>
   <h1>${escapeHtml(title)}</h1>
   ${content}
   <p id="status" role="status"></p>
@@ -280,17 +292,50 @@ ${script}
   });
 }
 
-export function signInPage(request: Request, airAccount: boolean, brand: string): Response {
+// Inline marks keyed by Better Auth provider id. An id without an entry renders text.
+const SOCIAL_MARKS: Record<string, string> = {
+  google: `<svg class="mark" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.611 20.083H42V20H24v8h11.303c-1.649 4.657-6.08 8-11.303 8-6.627 0-12-5.373-12-12s5.373-12 12-12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 12.955 4 4 12.955 4 24s8.955 20 20 20 20-8.955 20-20c0-1.341-.138-2.65-.389-3.917z"/><path fill="#FF3D00" d="M6.306 14.691l6.571 4.819C14.655 15.108 18.961 12 24 12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 16.318 4 9.656 8.337 6.306 14.691z"/><path fill="#4CAF50" d="M24 44c5.166 0 9.86-1.977 13.409-5.192l-6.19-5.238A11.91 11.91 0 0124 36c-5.202 0-9.619-3.317-11.283-7.946l-6.522 5.025C9.505 39.556 16.227 44 24 44z"/><path fill="#1976D2" d="M43.611 20.083H42V20H24v8h11.303a12.04 12.04 0 01-4.087 5.571l.003-.002 6.19 5.238C36.971 39.205 44 34 44 24c0-1.341-.138-2.65-.389-3.917z"/></svg>`,
+  github: `<svg class="mark" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>`,
+};
+
+function withoutOAuthErrorParams(search: string): string {
+  const body = search.startsWith("?") ? search.slice(1) : search;
+  if (!body) return "";
+  return body.split("&").filter((part) => {
+    const raw = part.split("=", 1)[0] ?? "";
+    let name = raw;
+    try { name = decodeURIComponent(raw.replace(/\+/g, " ")); } catch { name = raw; }
+    return name !== "error" && name !== "error_description" && name !== "error_uri";
+  }).join("&");
+}
+
+export function signInPage(
+  request: Request,
+  airAccount: boolean,
+  brand: string,
+  providers: readonly { id: string; name: string }[] = [],
+): Response {
   const language = languageOf(request);
   const t = copyFor(language, brand);
   const url = new URL(request.url);
   // Keep signed authorization parameters byte-for-byte intact. A standalone
   // local return path must never be submitted as an oauth_query.
-  const query = url.searchParams.has("client_id") ? url.search.slice(1) : "";
+  const cleaned = withoutOAuthErrorParams(url.search);
+  const query = url.searchParams.has("client_id") ? cleaned : "";
+  const providerError = url.searchParams.get("error");
   const target = url.searchParams.get("next");
   const next = airAccount && !query && target && ["/apply", "/admin/communities", "/airaccount"].includes(target)
     ? target : null;
-  return page(language, t.signIn, query, `
+  // One button per provider Better Auth actually configured. The click calls
+  // /sign-in/social and follows the URL that endpoint returns.
+  const social = providers.filter((provider) => provider.id && provider.name);
+  // This deployment is iDoris Passport. The heading is the action, not "sign in to iDoris".
+  const product = brand === "iDoris" ? "iDoris Passport" : undefined;
+  const heading = product ? (language === "zh" ? "登录" : "Sign in") : t.signIn;
+  const socialHtml = social.length === 0 ? "" : `
+  <p class="center">${escapeHtml(t.or)}</p>
+  ${social.map((provider) => `<button type="button" class="secondary social" data-social="${escapeHtml(provider.id)}">${SOCIAL_MARKS[provider.id] ?? ""}<span>${escapeHtml(t.continueWith.replace("{name}", provider.name))}</span></button>`).join("\n  ")}`;
+  return page(language, heading, query, `
   <p class="sub">${t.subtitle}</p>
   <form id="request-code">
     <input id="email" type="email" autocomplete="username" placeholder="${t.email}" required>
@@ -301,9 +346,11 @@ export function signInPage(request: Request, airAccount: boolean, brand: string)
     <input id="code" class="otp" inputmode="numeric" autocomplete="one-time-code" placeholder="000000" pattern="[0-9]{6}" maxlength="6" required>
     <button id="verify" type="submit">${t.confirm}</button>
     <p class="center"><button id="resend" type="button" class="link">${t.resend}</button></p>
-  </form>${airAccount ? `
-  <p class="center">${airAccountCopy[language].orDivider}</p>
+  </form>${socialHtml}${airAccount ? `
+  ${social.length ? "" : `<p class="center">${airAccountCopy[language].orDivider}</p>`}
   <button id="airaccount-login" type="button" class="secondary">${airAccountCopy[language].airAccountLogin}</button>` : ``}`, `
+if (${JSON.stringify(providerError === "access_denied")}) showStatus(t.providerDenied, "error");
+else if (${JSON.stringify(Boolean(providerError))}) showStatus(t.failed, "error");
 function finishSignIn(result) {
   if (followRedirect(result)) return;
   const next = ${JSON.stringify(next)};
@@ -370,7 +417,34 @@ verifyForm.addEventListener("submit", async (event) => {
   } finally {
     verifyButton.disabled = false;
   }
-});${airAccount ? `
+});${social.length ? `
+function providerAuthorizeUrl(value) {
+  if (typeof value !== "string") return null;
+  let url;
+  try { url = new URL(value); } catch { return null; }
+  if (url.protocol !== "https:") return null;
+  return url.href;
+}
+for (const button of document.querySelectorAll("[data-social]")) {
+  button.addEventListener("click", async () => {
+    const provider = button.getAttribute("data-social");
+    button.disabled = true;
+    try {
+      const result = await api("/sign-in/social", {
+        provider,
+        callbackURL: ${JSON.stringify(next || "/")},
+        errorCallbackURL: ${JSON.stringify(`/sign-in${cleaned ? `?${cleaned}` : ""}`)},
+        ...(oauthQuery ? { oauth_query: oauthQuery } : {}),
+      });
+      const target = result && result.redirect === true ? providerAuthorizeUrl(result.url) : null;
+      if (!target) throw new FeedbackError(t.badRedirect);
+      window.location.assign(target);
+    } catch (error) {
+      showStatus(error instanceof FeedbackError ? error.message : t.failed, "error");
+      button.disabled = false;
+    }
+  });
+}` : ``}${airAccount ? `
 ${WEBAUTHN_HELPERS}
 document.querySelector("#airaccount-login").addEventListener("click", async (event) => {
   const button = event.currentTarget;
@@ -393,7 +467,7 @@ document.querySelector("#airaccount-login").addEventListener("click", async (eve
   }
 });
 ` : ``}
-`, false, brand, { logo: airAccount });
+`, false, brand, { logo: airAccount, mascot: brand === "iDoris" && brandLogo(brand) !== null, product });
 }
 
 export function consentPage(request: Request, brand: string, airAccount = false): Response {

@@ -1,8 +1,10 @@
 import { betterAuth, type BetterAuthOptions } from "better-auth";
+import { socialProviders as builtinSocialProviders } from "better-auth/social-providers";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { emailOTP, jwt } from "better-auth/plugins";
 import { oauthProvider } from "@better-auth/oauth-provider";
 import { airAccount, airAccountWalletClaims, WALLET_SCOPE } from "@aastar/better-auth-airaccount";
+import { signInCodeEmail } from "./email/messages.ts";
 import { sendResendEmail } from "./email/resend.ts";
 import { createCommunityClientDiscovery, createFirstPartyClientDiscovery, isLoopbackHttpRedirect, resolveFirstPartyClients } from "./trusted-clients.ts";
 
@@ -81,12 +83,16 @@ export function normalizeEmail(value: unknown): string | null {
   return email.length <= 254 && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ? email : null;
 }
 
-/**
- * Social providers are configured purely from env vars; with none set the
- * object is empty and no social button is offered. Add a provider here when
- * its credentials arrive.
- */
-export function socialProviders(env: Env) {
+type SocialEnv = Partial<Pick<Env, "GOOGLE_CLIENT_ID" | "GOOGLE_CLIENT_SECRET" | "GITHUB_CLIENT_ID" | "GITHUB_CLIENT_SECRET">>;
+
+/** A provider the sign-in page can offer. `name` comes from Better Auth. */
+export interface EnabledSocialProvider {
+  id: string;
+  name: string;
+}
+
+/** Google and GitHub entries for Better Auth, when each pair of env vars is set. */
+export function socialProviders(env: SocialEnv) {
   const providers: NonNullable<BetterAuthOptions["socialProviders"]> = {};
   if (env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET) {
     providers.google = { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET };
@@ -95,6 +101,15 @@ export function socialProviders(env: Env) {
     providers.github = { clientId: env.GITHUB_CLIENT_ID, clientSecret: env.GITHUB_CLIENT_SECRET };
   }
   return providers;
+}
+
+/** Configured providers, with the display name Better Auth gives each one. */
+export function enabledSocialProviders(env: SocialEnv): EnabledSocialProvider[] {
+  const factories = builtinSocialProviders as unknown as Record<string, (options: { clientId: string; clientSecret: string }) => { name?: string }>;
+  return Object.keys(socialProviders(env)).map((id) => ({
+    id,
+    name: factories[id]?.({ clientId: "configured", clientSecret: "configured" }).name || id,
+  }));
 }
 
 /**
@@ -113,7 +128,11 @@ export function authOptions(
   const airaccount = airAccountEnabled(env);
   // With the switch off the plugin is not registered and "wallet" stays an
   // unknown scope, so authorize keeps rejecting it with invalid_scope.
-  const scopes = airaccount ? ["openid", "offline_access", WALLET_SCOPE] : ["openid", "offline_access"];
+  // "email" is the OIDC email scope. "profile" is intentionally not offered.
+  const scopes = airaccount
+    ? ["openid", "offline_access", "email", WALLET_SCOPE]
+    : ["openid", "offline_access", "email"];
+  const walletClaims = airaccount && getAuth ? airAccountWalletClaims(getAuth) : undefined;
   return {
     secret: env.BETTER_AUTH_SECRET,
     baseURL: issuer,
@@ -168,17 +187,38 @@ export function authOptions(
         // Provisioning is limited to first-party discovery and admin approval.
         // Keep the provider's session-based client management endpoints closed.
         clientPrivileges: () => false,
-        // The provider never grants identity claims beyond openid; the only
-        // extra scope is "wallet" (AirAccount on-chain address), gated by the
-        // AIRACCOUNT switch.
+        // Supported scopes. A request is still refused unless the client
+        // registered that scope (oauth-provider checks client.scopes).
+        // "wallet" is the AirAccount on-chain address, gated by AIRACCOUNT.
         scopes,
-        // Wallet claims need the auth instance's adapter; without the switch
-        // (or without a getAuth, e.g. in the migration generator) no custom
-        // claims are attached at all.
-        ...(airaccount && getAuth ? {
-          customIdTokenClaims: airAccountWalletClaims(getAuth),
-          customUserInfoClaims: airAccountWalletClaims(getAuth),
-        } : {}),
+        // The plugin rebuilds `opts.claims` from enabled scopes after spreading
+        // options, so passing `claims` here does not stick: with `email` in
+        // `scopes`, that derived list includes `email` and `email_verified`.
+        // `getSupportedClaims` prefers this advertisement and uses it both for
+        // discovery and as the allow-list for `claims.userinfo` names
+        // (`getRequestedUserInfoClaims`). Leaving those two names off means a
+        // client cannot ask for them through the claims parameter. UserInfo
+        // still emits them when the granted scope includes `email`
+        // (`userNormalClaims`), and the id_token still gets them from
+        // `customIdTokenClaims` below. The names are the structural set the
+        // plugin documents as internally supported.
+        advertisedMetadata: {
+          claims_supported: ["sub", "iss", "aud", "exp", "iat", "sid", "scope", "azp"],
+        },
+        // oauth-provider resolves email / email_verified only for UserInfo
+        // (STANDARD_CLAIMS). createIdToken starts from ID_TOKEN_SCOPE_CLAIM_GUARDS,
+        // which sets those names to undefined, then applies customIdTokenClaims.
+        // Copy the plugin's own resolution: user.email, and user.emailVerified ?? false.
+        // Email OTP sign-in stores emailVerified: true. Wallet claims still need
+        // the auth instance's adapter.
+        customIdTokenClaims: async (info) => ({
+          ...(info.scopes.includes("email") ? {
+            email: info.user.email ?? undefined,
+            email_verified: info.user.emailVerified ?? false,
+          } : {}),
+          ...(walletClaims ? await walletClaims(info) : {}),
+        }),
+        ...(walletClaims ? { customUserInfoClaims: walletClaims } : {}),
         extensions: [
           { clientDiscovery: createFirstPartyClientDiscovery(resolveFirstPartyClients(env)) },
           ...(airaccount && env.DB ? [{ clientDiscovery: createCommunityClientDiscovery(env.DB) }] : []),
@@ -206,9 +246,7 @@ export function authOptions(
             from: env.MAIL_FROM,
             to: email,
             subject: language === "zh" ? `你的 ${brand} 登录验证码` : `Your ${brand} sign-in code`,
-            text: language === "zh"
-              ? `你的 ${brand} 登录验证码是 ${otp}，10 分钟内有效。如果不是你本人操作，请忽略此邮件。`
-              : `Your ${brand} sign-in code is ${otp}. It expires in 10 minutes. If you did not request it, ignore this email.`,
+            ...signInCodeEmail(env.MAIL_FROM, brand, language, otp),
             tag: "idoris_sign_in_otp",
             endpoint: env.RESEND_API_URL,
           });
