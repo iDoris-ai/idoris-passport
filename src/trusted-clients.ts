@@ -56,7 +56,7 @@ const DISCOVERY_ID = "idoris-first-party";
 
 /** Env vars the first-party client table reads its redirect URIs from. */
 export type FirstPartyEnv = Partial<Record<
-  "PILOTHOUSE_REDIRECT_URI" | "COMMUNITY_TOWN_REDIRECT_URIS" | "PILOTHOUSE_CLOUD_CONSOLE_REDIRECT_URIS" | "AIRACCOUNT_DEMO_REDIRECT_URIS" | "AIRACCOUNT",
+  "PILOTHOUSE_REDIRECT_URI" | "COMMUNITY_TOWN_REDIRECT_URIS" | "PILOTHOUSE_CLOUD_CONSOLE_REDIRECT_URIS" | "AIRACCOUNT_DEMO_REDIRECT_URIS" | "AIRACCOUNT" | "ENVIRONMENT",
   string
 >>;
 
@@ -196,6 +196,28 @@ export const FIRST_PARTY_CLIENTS: readonly FirstPartyClientSpec[] = [
     kind: "web",
     scopes: ["openid", "offline_access"],
     redirectUris: (env) => resolveCommunityTownRedirectUris(env.COMMUNITY_TOWN_REDIRECT_URIS),
+  },
+  {
+    clientId: "nextstop-web",
+    name: "NextStop",
+    kind: "web",
+    scopes: ["openid", "email"],
+    grantTypes: ["authorization_code"],
+    redirectUris: (env) => env.ENVIRONMENT === "local"
+      ? ["http://127.0.0.1:8801/auth/callback"]
+      : ["https://nextstop.im/auth/callback"],
+  },
+  {
+    clientId: "eduai-web",
+    name: "EDUAI",
+    kind: "web",
+    scopes: ["openid", "email"],
+    grantTypes: ["authorization_code"],
+    postLogoutRedirectUris: ["https://edu.idoris.ai/saas/"],
+    enableEndSession: true,
+    redirectUris: (env) => env.ENVIRONMENT === "local"
+      ? ["https://edu.idoris.ai/auth/callback", "http://127.0.0.1:3088/auth/callback"]
+      : ["https://edu.idoris.ai/auth/callback"],
   },
   {
     clientId: PILOTHOUSE_CLOUD_CONSOLE_CLIENT_ID,

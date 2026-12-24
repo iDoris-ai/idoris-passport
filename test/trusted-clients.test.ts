@@ -100,3 +100,36 @@ test("pilothouse-cloud-console is public PKCE with consent, openid and email, an
   assert.deepEqual(macos?.grantTypes, ["authorization_code", "refresh_token"]);
   assert.equal(macos?.enableEndSession, undefined);
 });
+
+test("NextStop only requests verified identity and isolates local redirects", async () => {
+  for (const local of [false, true]) {
+    const clients = resolveFirstPartyClients(local ? { ENVIRONMENT: "local" } : {});
+    const discovery = createFirstPartyClientDiscovery(clients);
+    const ctx = { context: { adapter: { create: async () => undefined } } };
+    const client = await discovery.resolve(ctx as never, "nextstop-web", null);
+    assert.ok(client?.requirePKCE);
+    assert.equal(client.skipConsent, false);
+    assert.deepEqual(client.scopes, ["openid", "email"]);
+    assert.deepEqual(client.grantTypes, ["authorization_code"]);
+    assert.deepEqual(client.redirectUris, local ? ["http://127.0.0.1:8801/auth/callback"]
+      : ["https://nextstop.im/auth/callback"]);
+  }
+});
+
+test("EDUAI only requests verified identity, isolates local redirects and allows RP-initiated logout", async () => {
+  for (const local of [false, true]) {
+    const clients = resolveFirstPartyClients(local ? { ENVIRONMENT: "local" } : {});
+    const discovery = createFirstPartyClientDiscovery(clients);
+    const ctx = { context: { adapter: { create: async () => undefined } } };
+    const client = await discovery.resolve(ctx as never, "eduai-web", null);
+    assert.ok(client?.requirePKCE);
+    assert.equal(client.skipConsent, false);
+    assert.deepEqual(client.scopes, ["openid", "email"]);
+    assert.deepEqual(client.grantTypes, ["authorization_code"]);
+    assert.deepEqual(client.redirectUris, local
+      ? ["https://edu.idoris.ai/auth/callback", "http://127.0.0.1:3088/auth/callback"]
+      : ["https://edu.idoris.ai/auth/callback"]);
+    assert.equal(client.enableEndSession, true);
+    assert.deepEqual(client.postLogoutRedirectUris, ["https://edu.idoris.ai/saas/"]);
+  }
+});

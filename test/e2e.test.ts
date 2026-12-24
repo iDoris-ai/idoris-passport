@@ -401,11 +401,16 @@ test("a client that did not register email is rejected for email alone", async (
 });
 
 test("with AIRACCOUNT off (this phase), AirAccount surfaces are absent and wallet scope is rejected", async () => {
-  for (const path of ["/", "/apply", "/admin/communities", "/admin/communities/example/approve", "/brand/logo.webp"]) {
+  for (const path of ["/", "/apply", "/admin/communities", "/admin/communities/example/approve"]) {
     for (const method of ["GET", "POST"]) {
       assert.equal((await fetch(BASE + path, { method })).status, 404, path);
     }
   }
+  assert.equal((await fetch(BASE + "/brand/logo.webp", { method: "POST" })).status, 404);
+  const logo = await fetch(BASE + "/brand/doris.webp");
+  assert.equal(logo.status, 200, "iDoris sign-in mascot is served with AIRACCOUNT off");
+  assert.equal(logo.headers.get("content-type"), "image/webp");
+  assert.equal(logo.headers.get("cache-control"), "no-cache");
   // The /airaccount page does not exist.
   const page = await fetch(`${BASE}/airaccount`);
   assert.equal(page.status, 404, `/airaccount must 404 while AIRACCOUNT is off, got ${page.status}`);
@@ -575,6 +580,7 @@ test("sign-in page safeRedirectTarget: three target kinds, nothing else", async 
   const res = await fetch(new URL(location, BASE));
   assert.equal(res.status, 200);
   const html = await res.text();
+  assert.equal(html.includes("data-social"), false, "social buttons stay hidden when provider secrets are unset");
   const start = html.indexOf("function safeRedirectTarget");
   const end = html.indexOf("function followRedirect");
   assert.ok(start > 0 && end > start, "safeRedirectTarget must be present in the page script");

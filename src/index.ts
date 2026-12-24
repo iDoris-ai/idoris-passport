@@ -1,5 +1,5 @@
-import { AUTH_PATH, airAccountEnabled, brandName, createAuth, type Env } from "./auth.ts";
-import { BRAND_LOGO_PATH, logoResponse } from "./brand-assets.ts";
+import { AUTH_PATH, airAccountEnabled, brandName, createAuth, enabledSocialProviders, type Env } from "./auth.ts";
+import { BRAND_LOGO_PATH, DORIS_MASCOT_PATH, brandLogo, logoResponse } from "./brand-assets.ts";
 import { communities } from "./communities.ts";
 import { listedSites, verifiedClient } from "./community-applications.ts";
 import { homePage } from "./home.ts";
@@ -16,7 +16,17 @@ export default {
     // off (or unset) they 404 exactly as before.
     const airaccount = airAccountEnabled(env);
     const brand = brandName(env);
-    if (url.pathname === "/sign-in") return signInPage(request, airaccount, brand);
+    if (url.pathname === "/sign-in") return signInPage(request, airaccount, brand, enabledSocialProviders(env));
+    if (request.method === "GET" && url.pathname === DORIS_MASCOT_PATH) {
+      const doris = brandLogo("iDoris");
+      if (!doris) return new Response("Not found", { status: 404 });
+      return new Response(doris, {
+        headers: { "Content-Type": "image/webp", "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff" },
+      });
+    }
+    if (request.method === "GET" && url.pathname === BRAND_LOGO_PATH) {
+      return logoResponse(brand) ?? new Response("Not found", { status: 404 });
+    }
     if (url.pathname === "/airaccount" && airaccount) return airAccountPage(request, brand);
     if (url.pathname === "/consent") return consentPage(request, brand, airaccount);
     if (airaccount) {
@@ -25,9 +35,6 @@ export default {
           listedSites(env, languageOf(request)), verifiedClient(env, url.searchParams.get("client_id")),
         ]);
         return homePage(request, brand, sites, brand === "AAStar" ? BRAND_LOGO_PATH : null, env.ENVIRONMENT, verified);
-      }
-      if (request.method === "GET" && url.pathname === BRAND_LOGO_PATH) {
-        return logoResponse(brand) ?? new Response("Not found", { status: 404 });
       }
       if (url.pathname === "/apply" || url.pathname.startsWith("/apply/") || url.pathname === "/admin/communities" || url.pathname.startsWith("/admin/communities/")) {
         return communities(request, env, auth);
