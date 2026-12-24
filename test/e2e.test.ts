@@ -3,6 +3,7 @@
 // Every test case uses its own email address and reads the latest mail sent
 // to that address, so cases never pick up each other's OTP codes.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash, createPublicKey, randomBytes, verify as cryptoVerify } from "node:crypto";
 import test from "node:test";
 
@@ -197,11 +198,12 @@ async function exchangeCode(code: string, verifier: string, redirectUri = REDIRE
   });
 }
 
-async function refresh(refreshToken: string) {
+async function refresh(refreshToken: string, extra: Record<string, string> = {}) {
   return postForm("/oauth2/token", {
     grant_type: "refresh_token",
     client_id: CLIENT_ID,
     refresh_token: refreshToken,
+    ...extra,
   });
 }
 
@@ -835,6 +837,53 @@ test("pilothouse-cloud-console rejects unregistered redirect_uris at authorize",
       `${redirectUri} must not reach the sign-in page (status ${res.status}, location ${location}, body ${body})`,
     );
   }
+});
+
+// These run here, after the wait above, because /oauth2/token allows 20 calls
+// a minute and the earlier tests already use most of that.
+test("refresh token rotation: replaying the old token after the grace hour revokes the whole family", async () => {
+  const email = freshEmail();
+  const { code, verifier } = await loginAndAuthorize(email);
+  const token = await exchangeCode(code, verifier);
+  assert.equal(token.status, 200);
+  const rt1 = token.json.refresh_token;
+  const rotated = await refresh(rt1);
+  assert.equal(rotated.status, 200, `rotation must succeed: ${JSON.stringify(rotated.json)}`);
+  const rt2 = rotated.json.refresh_token;
+  assert.ok(rt2 && rt2 !== rt1);
+
+  // Move the end of rt1's grace into the past instead of waiting an hour. Only
+  // rt1 has been rotated for this user, so exactly one row must change.
+  const output = execFileSync("pnpm", [
+    "wrangler", "d1", "execute", "idoris-passport", "--local", "--json", "--command",
+    `UPDATE oauthRefreshToken SET rotationReplayExpiresAt = '2000-01-01T00:00:00.000Z'
+     WHERE rotationReplayExpiresAt IS NOT NULL AND userId = (SELECT id FROM user WHERE email = '${email}') RETURNING id`,
+  ], { encoding: "utf8" });
+  assert.equal(JSON.parse(output)[0].results.length, 1, "exactly the rotated token's grace must be expired");
+
+  const replay = await refresh(rt1);
+  assert.equal(replay.status, 400, `a replay after the grace hour must be rejected: ${JSON.stringify(replay.json)}`);
+  assert.equal(replay.json?.error, "invalid_grant");
+
+  const afterReplay = await refresh(rt2);
+  assert.equal(afterReplay.status, 400, `a replay after the grace hour must revoke the whole family: ${JSON.stringify(afterReplay.json)}`);
+  assert.equal(afterReplay.json?.error, "invalid_grant");
+});
+
+test("refresh token rotation: a replay within the grace hour with a different scope is rejected and keeps the family alive", async () => {
+  const { code, verifier } = await loginAndAuthorize(freshEmail());
+  const token = await exchangeCode(code, verifier);
+  assert.equal(token.status, 200);
+  const rt1 = token.json.refresh_token;
+  const rotated = await refresh(rt1);
+  assert.equal(rotated.status, 200, `rotation must succeed: ${JSON.stringify(rotated.json)}`);
+
+  const mismatch = await refresh(rt1, { scope: "openid" });
+  assert.equal(mismatch.status, 400, `a replay with another scope must be rejected: ${JSON.stringify(mismatch.json)}`);
+  assert.equal(mismatch.json?.error, "invalid_grant");
+
+  const next = await refresh(rotated.json.refresh_token);
+  assert.equal(next.status, 200, `a scope mismatch must not revoke the family: ${JSON.stringify(next.json)}`);
 });
 
 test("web callback config: bad entries fail at startup, good ones pass", async () => {
