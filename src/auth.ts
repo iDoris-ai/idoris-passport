@@ -180,6 +180,12 @@ export function authOptions(
         loginPage: `${issuer}/sign-in`,
         consentPage: `${issuer}/consent`,
         allowDynamicClientRegistration: false,
+        // A rotated refresh token stays usable for an hour, returning the same
+        // response it got the first time. Without this grace (default 0) a client
+        // that lost the reply to a refresh (network drop, app quit mid-request)
+        // retries with the old token, which counts as token theft and deletes
+        // every refresh token of that user for the client: the user is signed out.
+        refreshTokenReuseInterval: 60 * 60,
         // Local development of web clients: http://127.0.0.1 / localhost callbacks.
         // Only when ENVIRONMENT is exactly "local" (like the rate-limit relaxation
         // above): production, an unset or misspelled ENVIRONMENT all refuse it.
