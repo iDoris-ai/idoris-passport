@@ -1,6 +1,7 @@
 // Rate limits sized for a school: a whole class shares one public IP address
 // and signs in within the same minute.
 import type { D1Database } from "@cloudflare/workers-types";
+import { normalizeIP } from "@better-auth/core/utils/ip";
 
 export interface RateLimitRule {
   /** Seconds. */
@@ -57,7 +58,8 @@ export async function codeSendBlocked(db: D1Database, email: string, ip: string 
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(email)));
   const hash = [...digest].map((byte) => byte.toString(16).padStart(2, "0")).join("");
   const limits: [string, RateLimitRule][] = [
-    ...(ip ? [[`code-ip:${ip}`, SEND_IP_RULE] as [string, RateLimitRule]] : []),
+    // One IPv6 host usually holds a whole /64, so count that as one address, as Better Auth's path limits do.
+    ...(ip ? [[`code-ip:${normalizeIP(ip, { ipv6Subnet: 64 })}`, SEND_IP_RULE] as [string, RateLimitRule]] : []),
     ...EMAIL_RULES.map((rule) => [`code-email:${rule.window}:${hash}`, rule] as [string, RateLimitRule]),
   ];
   for (const [key, rule] of limits) {

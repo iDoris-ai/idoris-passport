@@ -77,6 +77,13 @@ test("one IP address can request at most 1000 codes an hour", async (t) => {
   assert.equal(await codeSendBlocked(db, "next@example.com", "203.0.113.9"), null);
 });
 
+test("changing address inside one IPv6 /64 does not avoid the hourly limit", async (t) => {
+  const { db } = fixture(t);
+  for (let i = 0; i < 1000; i++) assert.equal(await codeSendBlocked(db, `u${i}@example.com`, `2001:db8:1:2::${(i + 1).toString(16)}`), null);
+  assert.equal(await codeSendBlocked(db, "next@example.com", "2001:db8:1:2:ffff::1"), 3600);
+  assert.equal(await codeSendBlocked(db, "next@example.com", "2001:db8:1:3::1"), null, "another /64 is counted separately");
+});
+
 test("rows older than the longest window are dropped", async (t) => {
   const { sqlite, db, pass } = fixture(t);
   await consume(db, "old", { window: 60, max: 3 });
