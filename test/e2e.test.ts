@@ -635,10 +635,6 @@ function ccAuthorizeUrl(redirectUri: string, challenge = pkce().challenge, extra
 }
 
 test("pilothouse-cloud-console is registered; authorize redirects to /sign-in", async () => {
-  // oauth-provider allows 30 /oauth2/authorize calls per 60s. The cases above
-  // already use that budget, so wait out the window before these extra calls.
-  await new Promise((resolve) => setTimeout(resolve, 61_000));
-
   const location = await authorizeLocation(ccAuthorizeUrl(CC_REDIRECT, undefined, { state: "s", nonce: "n" }));
   assert.ok(location.includes("/sign-in?"), `expected /sign-in redirect, got ${location}`);
   const params = new URL(location, BASE).searchParams;

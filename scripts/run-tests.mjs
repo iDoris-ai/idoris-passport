@@ -2,8 +2,8 @@
 // D1 and a loopback mail-capture server standing in for Resend.
 //   pnpm test
 // Phase 1: ENVIRONMENT=local  -> test/e2e.test.ts (relaxed rate limits).
-// Phase 2: ENVIRONMENT=production -> test/rate-limit.test.ts (strict limits,
-//          verifies OTP sending returns 429 over the limit).
+// Phase 2: ENVIRONMENT=production -> test/rate-limit.test.ts (real limits:
+//          a class behind one IP address signs in, one mailbox is protected).
 // Phase 3: ENVIRONMENT=local + AIRACCOUNT=on, rpId localhost, against a
 //          loopback fake KMS -> test/airaccount.test.ts and test/communities.test.ts.
 import { createServer } from "node:http";

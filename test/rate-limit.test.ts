@@ -1,27 +1,61 @@
 // Production-mode rate-limit test. scripts/run-tests.mjs runs this file
 // against a second wrangler dev instance started with ENVIRONMENT=production,
-// where the email-otp plugin's own rules apply: sending a sign-in OTP is
-// limited to 3 requests per 60 seconds (no local relaxation).
+// where src/rate-limit.ts applies without the local relaxation.
 import assert from "node:assert/strict";
 import test from "node:test";
 
 const BASE = process.env.TEST_BASE_URL ?? "http://127.0.0.1:8788";
 const AUTH = `${BASE}/api/auth`;
+const MAIL = process.env.MAIL_CAPTURE_URL ?? "";
 
-test("OTP sending over the production limit returns 429", async () => {
-  const email = `ratelimit-${Date.now()}@example.com`;
-  const statuses: number[] = [];
-  for (let i = 0; i < 4; i++) {
-    const res = await fetch(`${AUTH}/email-otp/send-verification-otp`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json", Origin: BASE },
-      body: JSON.stringify({ email, type: "sign-in" }),
+async function post(path: string, body: unknown): Promise<{ status: number; json: any; retryAfter: string | null }> {
+  const res = await fetch(`${AUTH}${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json", Origin: BASE },
+    body: JSON.stringify(body),
+  });
+  return { status: res.status, json: await res.json().catch(() => null), retryAfter: res.headers.get("x-retry-after") };
+}
+
+test("a class of 50 behind one IP address signs in at the same time", async () => {
+  const statuses = await Promise.all(Array.from({ length: 50 }, async (_, i) => {
+    const email = `class-${i}-${Date.now()}@example.com`;
+    const authorize = await fetch(`${AUTH}/oauth2/authorize?${new URLSearchParams({
+      response_type: "code", client_id: "community-town-web", redirect_uri: "https://town.aastar.io/auth/callback", scope: "openid",
+      state: "s", nonce: "n", code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", code_challenge_method: "S256",
+    })}`, { redirect: "manual" });
+    await authorize.text();
+    const send = await post("/email-otp/send-verification-otp", { email, type: "sign-in" });
+    const mail = await (await fetch(`${MAIL}/latest?to=${encodeURIComponent(email)}`)).json() as { text?: string } | null;
+    const otp = mail?.text?.match(/\b(\d{6})\b/)?.[1];
+    const signIn = await post("/sign-in/email-otp", { email, otp });
+    return [authorize.status === 429 ? 429 : 200, send.status, signIn.status];
+  }));
+  assert.deepEqual(statuses.filter((s) => s.join() !== "200,200,200"), []);
+});
+
+test("the apps' servers can exchange a class's codes from one IP address", async () => {
+  const statuses = await Promise.all(Array.from({ length: 60 }, async () => {
+    const res = await fetch(`${AUTH}/oauth2/token`, {
+      method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ grant_type: "authorization_code", client_id: "community-town-web", code: "wrong",
+        redirect_uri: "https://town.aastar.io/auth/callback", code_verifier: "x".repeat(43) }),
     });
-    statuses.push(res.status);
-    await res.json().catch(() => null);
-  }
-  assert.deepEqual(statuses.slice(0, 3), [200, 200, 200], `first 3 sends must pass, got ${statuses}`);
-  assert.equal(statuses[3], 429, `the 4th send inside 60s must be rate-limited, got ${statuses}`);
+    await res.text();
+    return res.status;
+  }));
+  assert.ok(!statuses.includes(429), `got ${statuses}`);
+});
+
+test("one address gets 3 codes a minute, then 429; other addresses still work", async () => {
+  const email = `ratelimit-${Date.now()}@example.com`;
+  const results = [];
+  for (let i = 0; i < 4; i++) results.push(await post("/email-otp/send-verification-otp", { email: i % 2 ? email.toUpperCase() : email, type: "sign-in" }));
+  assert.deepEqual(results.map((r) => r.status), [200, 200, 200, 429]);
+  assert.equal(results[3].json?.code, "TOO_MANY_CODES");
+  assert.ok(Number(results[3].retryAfter) > 0 && Number(results[3].retryAfter) <= 60);
+  const other = await post("/email-otp/send-verification-otp", { email: `other-${Date.now()}@example.com`, type: "sign-in" });
+  assert.equal(other.status, 200);
 });
 
 // run-tests.mjs configures COMMUNITY_TOWN_REDIRECT_URIS with both the https
