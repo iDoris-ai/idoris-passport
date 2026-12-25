@@ -98,3 +98,21 @@ test("ADMIN_EMAILS is forbidden in every vars block, including unselected enviro
     assert.doesNotMatch(r.out, /private@example/);
   }
 });
+
+test("the passkey switches: never both on, AIRACCOUNT not at the top level, PASSKEY_SIGN_IN not in env.aastar", () => {
+  assert.equal(run(config({ topVars: { PASSKEY_SIGN_IN: "on" } }), ["--env", ""]).code, 0);
+  assert.equal(run(config({ topVars: { PASSKEY_SIGN_IN: "on" } }), ["--env", "aastar"]).code, 0);
+  const aastar = (extra) => ({ vars: { BETTER_AUTH_URL: "https://passport.aastar.io", AIRACCOUNT: "on", ...extra } });
+  for (const [cfg, message] of [
+    [config({ topVars: { AIRACCOUNT: "on", PASSKEY_SIGN_IN: "on" } }), /wrangler\.jsonc vars must not set both/],
+    [config({ aastar: aastar({ PASSKEY_SIGN_IN: "on" }) }), /env\.aastar vars must not set both/],
+    [config({ topVars: { AIRACCOUNT: "on" } }), /AIRACCOUNT must not be on in the top-level vars/],
+    [config({ aastar: aastar({ PASSKEY_SIGN_IN: "off" }) }), /env\.aastar\.vars must not contain PASSKEY_SIGN_IN/],
+  ]) {
+    for (const env of ["", "aastar"]) {
+      const r = run(cfg, ["--env", env]);
+      assert.equal(r.code, 1);
+      assert.match(r.out, message);
+    }
+  }
+});

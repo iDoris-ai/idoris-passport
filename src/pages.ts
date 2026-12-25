@@ -128,6 +128,106 @@ export const airAccountCopy = {
   },
 } as const;
 
+/** Fingerprint / Face ID sign-in, its setup page and /passkeys; only used while PASSKEY_SIGN_IN=on. */
+export const passkeyCopy = {
+  zh: {
+    passkeySignIn: "用指纹 / Face ID 登录",
+    passkeyUnsupported: "此浏览器不支持指纹 / Face ID 登录，请用邮箱验证码登录",
+    passkeyRetry: "没有登录成功。可以再试一次，或改用邮箱验证码登录",
+    flowExpired: "等待时间太长，这次登录已过期。请回到应用，重新点一次登录",
+    manageLink: "管理登录方式",
+    setupTitle: "下次用指纹 / Face ID 登录？",
+    setupIntro: "开启后，下次登录不用再等邮箱验证码。",
+    setupOwnDevice: "只在你自己的设备上开启。能解锁这台设备的人，都能登录你的账号。",
+    systemDialog: "接下来的系统窗口会显示 aastar.io，这是 iDoris 登录使用的域名，请放心继续。",
+    setupEnable: "开启",
+    setupSkip: "跳过",
+    setupContinue: "暂不开启，继续",
+    setupFailed: "还没有开启。可以再试一次，或直接继续",
+    setupUnsupported: "此浏览器不支持指纹 / Face ID 登录，请直接继续",
+    manageTitle: "登录方式",
+    manageIntro: "这里列出可以登录你账号的指纹 / Face ID。邮箱验证码始终可以使用。",
+    passkeyName: "指纹 / Face ID",
+    addedAt: "添加时间：{date}",
+    noPasskeys: "还没有添加指纹 / Face ID",
+    addPasskey: "在这台设备上添加",
+    passkeyAdded: "已添加，下次可以用指纹 / Face ID 登录",
+    alreadyAdded: "这台设备已经添加过了",
+    addFailed: "没有添加成功，可以再试一次",
+    addUnsupported: "此浏览器不支持添加指纹 / Face ID",
+    deletePasskey: "删除",
+    confirmDelete: "确定删除吗？删除后不能再用它登录，其他设备上的 Passport 登录也会退出。已经打开的应用需要在应用里退出。",
+    passkeyDeleted: "已删除",
+    signInFirst: "登录后才能管理登录方式",
+    signInAgain: "为了账号安全，修改登录方式前需要重新登录",
+    goToSignIn: "去登录",
+  },
+  en: {
+    passkeySignIn: "Sign in with fingerprint / Face ID",
+    passkeyUnsupported: "This browser does not support fingerprint / Face ID sign-in. Please use an email code.",
+    passkeyRetry: "You are not signed in yet. Try again, or use an email code.",
+    flowExpired: "This sign-in took too long and has expired. Go back to the app and sign in again.",
+    manageLink: "Manage sign-in methods",
+    setupTitle: "Use fingerprint / Face ID next time?",
+    setupIntro: "Next time you can sign in without waiting for an email code.",
+    setupOwnDevice: "Turn this on only on your own device. Anyone who can unlock this device can sign in to your account.",
+    systemDialog: "The system window will show aastar.io. This is the domain iDoris uses for sign-in, so it is safe to go on.",
+    setupEnable: "Turn on",
+    setupSkip: "Skip",
+    setupContinue: "Continue without it",
+    setupFailed: "It is not turned on yet. Try again, or continue without it.",
+    setupUnsupported: "This browser does not support fingerprint / Face ID sign-in. Please continue without it.",
+    manageTitle: "Sign-in methods",
+    manageIntro: "The fingerprints / Face IDs that can sign in to your account. An email code always works too.",
+    passkeyName: "Fingerprint / Face ID",
+    addedAt: "Added {date}",
+    noPasskeys: "No fingerprint / Face ID added yet",
+    addPasskey: "Add on this device",
+    passkeyAdded: "Added. Next time you can sign in with fingerprint / Face ID.",
+    alreadyAdded: "This device is already added",
+    addFailed: "It was not added. You can try again.",
+    addUnsupported: "This browser does not support adding fingerprint / Face ID",
+    deletePasskey: "Delete",
+    confirmDelete: "Delete it? It can no longer be used to sign in, and your other devices will be signed out of Passport. Apps that are already open must be signed out in the app.",
+    passkeyDeleted: "Deleted",
+    signInFirst: "Sign in to manage your sign-in methods",
+    signInAgain: "To protect your account, sign in again before changing your sign-in methods",
+    goToSignIn: "Go to sign in",
+  },
+  th: {
+    passkeySignIn: "เข้าสู่ระบบด้วยลายนิ้วมือ / Face ID",
+    passkeyUnsupported: "เบราว์เซอร์นี้ไม่รองรับการเข้าสู่ระบบด้วยลายนิ้วมือ / Face ID โปรดใช้รหัสทางอีเมล",
+    passkeyRetry: "ยังเข้าสู่ระบบไม่สำเร็จ โปรดลองอีกครั้งหรือใช้รหัสทางอีเมล",
+    flowExpired: "ใช้เวลานานเกินไป การเข้าสู่ระบบครั้งนี้หมดอายุแล้ว โปรดกลับไปที่แอปแล้วเข้าสู่ระบบอีกครั้ง",
+    manageLink: "จัดการวิธีเข้าสู่ระบบ",
+    setupTitle: "ใช้ลายนิ้วมือ / Face ID ในครั้งถัดไปไหม",
+    setupIntro: "ครั้งถัดไปคุณจะเข้าสู่ระบบได้โดยไม่ต้องรอรหัสทางอีเมล",
+    setupOwnDevice: "โปรดเปิดใช้เฉพาะบนอุปกรณ์ของคุณเองเท่านั้น ผู้ที่ปลดล็อกอุปกรณ์นี้ได้จะเข้าสู่บัญชีของคุณได้",
+    systemDialog: "หน้าต่างของระบบจะแสดงชื่อ aastar.io ซึ่งเป็นโดเมนที่ iDoris ใช้สำหรับเข้าสู่ระบบ คุณดำเนินการต่อได้อย่างปลอดภัย",
+    setupEnable: "เปิดใช้",
+    setupSkip: "ข้าม",
+    setupContinue: "ดำเนินการต่อโดยไม่เปิดใช้",
+    setupFailed: "ยังไม่ได้เปิดใช้ โปรดลองอีกครั้งหรือดำเนินการต่อได้เลย",
+    setupUnsupported: "เบราว์เซอร์นี้ไม่รองรับการเข้าสู่ระบบด้วยลายนิ้วมือ / Face ID โปรดดำเนินการต่อได้เลย",
+    manageTitle: "วิธีเข้าสู่ระบบ",
+    manageIntro: "รายการลายนิ้วมือ / Face ID ที่ใช้เข้าสู่บัญชีของคุณได้ คุณยังใช้รหัสทางอีเมลได้เสมอ",
+    passkeyName: "ลายนิ้วมือ / Face ID",
+    addedAt: "เพิ่มเมื่อ {date}",
+    noPasskeys: "ยังไม่ได้เพิ่มลายนิ้วมือ / Face ID",
+    addPasskey: "เพิ่มบนอุปกรณ์นี้",
+    passkeyAdded: "เพิ่มแล้ว ครั้งถัดไปคุณเข้าสู่ระบบด้วยลายนิ้วมือ / Face ID ได้",
+    alreadyAdded: "อุปกรณ์นี้เพิ่มไว้แล้ว",
+    addFailed: "ยังเพิ่มไม่สำเร็จ โปรดลองอีกครั้ง",
+    addUnsupported: "เบราว์เซอร์นี้ไม่รองรับการเพิ่มลายนิ้วมือ / Face ID",
+    deletePasskey: "ลบ",
+    confirmDelete: "ต้องการลบใช่ไหม หลังจากลบแล้วจะใช้รายการนี้เข้าสู่ระบบไม่ได้อีก และอุปกรณ์อื่นของคุณจะถูกออกจากระบบ Passport ส่วนแอปที่เปิดอยู่แล้วต้องออกจากระบบในแอปนั้น",
+    passkeyDeleted: "ลบแล้ว",
+    signInFirst: "โปรดเข้าสู่ระบบก่อนจัดการวิธีเข้าสู่ระบบ",
+    signInAgain: "เพื่อความปลอดภัยของบัญชี โปรดเข้าสู่ระบบอีกครั้งก่อนเปลี่ยนวิธีเข้าสู่ระบบ",
+    goToSignIn: "ไปยังหน้าเข้าสู่ระบบ",
+  },
+} as const;
+
 export function escapeHtml(value: string): string {
   return value
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
@@ -179,6 +279,27 @@ function publicKeyCredentialToJson(credential) {
 }
 `;
 
+// Shared by the pages of PASSKEY_SIGN_IN=on.
+const PASSKEY_HELPERS = `${WEBAUTHN_HELPERS}
+// aastar.io passkeys work here through WebAuthn related origins. Only a clear
+// "no" counts: a missing or failing capability check means unknown.
+async function passkeysUsable() {
+  if (!window.PublicKeyCredential || !navigator.credentials) return false;
+  try {
+    const capabilities = await PublicKeyCredential.getClientCapabilities();
+    return capabilities.relatedOrigins !== false;
+  } catch { return true; }
+}
+async function addPasskey() {
+  const { challengeId, options } = await api("/airaccount/register/options", {});
+  const credential = await navigator.credentials.create({ publicKey: publicKeyOptionsToNative(options) });
+  const response = publicKeyCredentialToJson(credential);
+  const transports = credential.response.getTransports?.() ?? [];
+  if (transports.length) response.response.transports = transports;
+  await api("/airaccount/register/verify", { challengeId, response });
+}
+`;
+
 export function languageOf(request: Request): Language {
   const accept = (request.headers.get("accept-language") ?? "").toLowerCase();
   return accept.startsWith("th") ? "th" : accept.startsWith("zh") ? "zh" : "en";
@@ -191,9 +312,10 @@ function copyFor(language: Language, brand: string) {
 }
 
 export function page(language: Language, title: string, oauthQuery: string, content: string, script: string, managePasskeys: boolean, brand: string,
-  options: { wide?: boolean; logo?: boolean; mascot?: boolean; product?: string; width?: number; style?: string } = {}): Response {
+  options: { wide?: boolean; logo?: boolean; mascot?: boolean; product?: string; width?: number; style?: string; passkey?: boolean } = {}): Response {
   const nonce = crypto.randomUUID();
   const t = managePasskeys ? { ...copyFor(language, brand), ...airAccountCopy[language] } : copyFor(language, brand);
+  if (options.passkey) Object.assign(t, passkeyCopy[language]);
   const shown = options.product ?? brand;
   if (options.product) t.signIn = title;
   const html = `<!doctype html>
@@ -280,8 +402,9 @@ async function api(path, body) {
   const response = await fetch(${JSON.stringify("/api/auth")} + path, options);
   if (!response.ok) {
     const payload = await response.json().catch(() => ({}));
-    ${managePasskeys ? "const error =" : "throw"} new FeedbackError(response.status === 429 ? t.rateLimited : (t.failed + (payload?.code ? " (" + payload.code + ")" : "")));${managePasskeys ? `
-    error.status = response.status;
+    ${managePasskeys || options.passkey ? "const error =" : "throw"} new FeedbackError(response.status === 429 ? t.rateLimited : ${options.passkey ? `payload?.error === "invalid_signature" ? t.flowExpired : ` : ""}(t.failed + (payload?.code ? " (" + payload.code + ")" : "")));${managePasskeys || options.passkey ? `
+    error.status = response.status;${options.passkey ? `
+    error.code = payload?.code;` : ""}
     throw error;` : ""}
   }
   return response.json();
@@ -298,7 +421,7 @@ function safeRedirectTarget(target) {
   const url = new URL(target, window.location.origin);
   if (/^(javascript|data|vbscript|blob|file):$/i.test(url.protocol)) return null;
   if (url.protocol === "https:" || url.protocol === "http:") {
-    if (url.origin === window.location.origin && (url.pathname === "/consent" || url.pathname === "/sign-in")) return url.href;
+    if (url.origin === window.location.origin && (url.pathname === "/consent" || url.pathname === "/sign-in"${options.passkey ? ` || url.pathname === "/passkey-setup"` : ""})) return url.href;
   }
   const expected = oauthQuery ? new URLSearchParams(oauthQuery).get("redirect_uri") : null;
   if (!expected) return null;
@@ -355,6 +478,7 @@ export function signInPage(
   airAccount: boolean,
   brand: string,
   providers: readonly { id: string; name: string }[] = [],
+  passkey = false,
 ): Response {
   const language = languageOf(request);
   const t = copyFor(language, brand);
@@ -365,7 +489,8 @@ export function signInPage(
   const query = url.searchParams.has("client_id") ? cleaned : "";
   const providerError = url.searchParams.get("error");
   const target = url.searchParams.get("next");
-  const next = airAccount && !query && target && ["/apply", "/admin/communities", "/airaccount"].includes(target)
+  const nextPages = airAccount ? ["/apply", "/admin/communities", "/airaccount"] : passkey ? ["/passkeys"] : [];
+  const next = !query && target && nextPages.includes(target)
     ? target : null;
   // One button per provider Better Auth actually configured. The click calls
   // /sign-in/social and follows the URL that endpoint returns.
@@ -376,7 +501,11 @@ export function signInPage(
   const socialHtml = social.length === 0 ? "" : `
   <p class="center">${escapeHtml(t.or)}</p>
   ${social.map((provider) => `<button type="button" class="secondary social" data-social="${escapeHtml(provider.id)}">${SOCIAL_MARKS[provider.id] ?? ""}<span>${escapeHtml(t.continueWith.replace("{name}", provider.name))}</span></button>`).join("\n  ")}`;
-  return page(language, heading, query, `
+  return page(language, heading, query, `${passkey ? `
+  <div id="passkey-box">
+    <button id="passkey-login" type="button">${escapeHtml(passkeyCopy[language].passkeySignIn)}</button>
+    <p class="center">${escapeHtml(t.or)}</p>
+  </div>` : ``}
   <p class="sub">${t.subtitle}</p>
   <form id="request-code">
     <input id="email" type="email" autocomplete="username" placeholder="${t.email}" required>
@@ -389,7 +518,8 @@ export function signInPage(
     <p class="center"><button id="resend" type="button" class="link">${t.resend}</button></p>
   </form>${socialHtml}${airAccount ? `
   ${social.length ? "" : `<p class="center">${airAccountCopy[language].orDivider}</p>`}
-  <button id="airaccount-login" type="button" class="secondary">${airAccountCopy[language].airAccountLogin}</button>` : ``}`, `
+  <button id="airaccount-login" type="button" class="secondary">${airAccountCopy[language].airAccountLogin}</button>` : ``}${passkey ? `
+  <p class="center"><a href="/passkeys">${escapeHtml(passkeyCopy[language].manageLink)}</a></p>` : ``}`, `
 if (${JSON.stringify(providerError === "access_denied")}) showStatus(t.providerDenied, "error");
 else if (${JSON.stringify(Boolean(providerError))}) showStatus(t.failed, "error");
 function finishSignIn(result) {
@@ -409,7 +539,8 @@ let sendAttempt = 0;
 function showCodeStep(show) {
   requestForm.hidden = show;
   verifyForm.hidden = !show;
-  document.querySelector("h1").textContent = show ? t.codeTitle : t.signIn;
+  document.querySelector("h1").textContent = show ? t.codeTitle : t.signIn;${passkey ? `
+  passkeyBox.hidden = show || passkeyHidden;` : ``}
 }
 async function sendCode(target) {
   const attempt = ++sendAttempt;
@@ -507,11 +638,42 @@ document.querySelector("#airaccount-login").addEventListener("click", async (eve
     button.disabled = false;
   }
 });
+` : ``}${passkey ? `
+${PASSKEY_HELPERS}
+const passkeyBox = document.querySelector("#passkey-box");
+let passkeyHidden = false;
+passkeysUsable().then((usable) => {
+  if (!usable) passkeyHidden = passkeyBox.hidden = true;
+});
+document.querySelector("#passkey-login").addEventListener("click", async (event) => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  showStatus("");
+  try {
+    const { challengeId, options } = await api("/airaccount/sign-in/options", {});
+    const credential = await navigator.credentials.get({ publicKey: publicKeyOptionsToNative(options) });
+    finishSignIn(await api("/airaccount/sign-in/verify", {
+      challengeId,
+      response: publicKeyCredentialToJson(credential),
+      ...(oauthQuery ? { oauth_query: oauthQuery } : {}),
+    }));
+  } catch (error) {
+    // Cancelled, timed out, or a passkey this account no longer has: retry or use the email code.
+    if (error?.name === "SecurityError") {
+      showStatus(t.passkeyUnsupported, "error");
+      emailInput.focus();
+    } else showStatus(error instanceof FeedbackError && error.code !== "AUTHENTICATION_FAILED" ? error.message : t.passkeyRetry, "error");
+    // The message is at the end of the card, below the fold on a phone.
+    status.scrollIntoView({ block: "nearest" });
+  } finally {
+    button.disabled = false;
+  }
+});
 ` : ``}
-`, false, brand, { logo: airAccount, mascot: brand === "iDoris" && brandLogo(brand) !== null, product });
+`, false, brand, { logo: airAccount, mascot: brand === "iDoris" && brandLogo(brand) !== null, product, passkey });
 }
 
-export function consentPage(request: Request, brand: string, airAccount = false): Response {
+export function consentPage(request: Request, brand: string, airAccount = false, passkey = false): Response {
   const language = languageOf(request);
   const t = copyFor(language, brand);
   const query = new URL(request.url).search.replace(/^\?/, "");
@@ -551,7 +713,7 @@ document.querySelector("#consent").addEventListener("submit", async (event) => {
     event.submitter.disabled = false;
   }
 });
-`, false, brand, { logo: airAccount });
+`, false, brand, { logo: airAccount, passkey });
 }
 
 /**
@@ -627,4 +789,155 @@ bindButton.addEventListener("click", async () => {
 });
 loadStatus();
 `, true, brand, { logo: true });
+}
+
+/**
+ * Shown between a sign-in and the app (oauth-provider postLogin) to offer a
+ * passkey on this device. Every way out resumes the signed authorization.
+ */
+export function passkeySetupPage(request: Request, brand: string): Response {
+  const url = new URL(request.url);
+  // Only useful inside an authorization; otherwise /passkeys does the same.
+  if (!url.searchParams.has("client_id")) return new Response(null, { status: 302, headers: { Location: "/passkeys" } });
+  const language = languageOf(request);
+  const t = passkeyCopy[language];
+  return page(language, t.setupTitle, url.search.slice(1), `
+  <p>${escapeHtml(t.setupIntro)}</p>
+  <p><strong>${escapeHtml(t.setupOwnDevice)}</strong></p>
+  <p class="sub">${escapeHtml(t.systemDialog)}</p>
+  <button id="enable" type="button">${escapeHtml(t.setupEnable)}</button>
+  <button id="skip" type="button" class="secondary">${escapeHtml(t.setupSkip)}</button>`, `
+${PASSKEY_HELPERS}
+const enableButton = document.querySelector("#enable");
+const skipButton = document.querySelector("#skip");
+function setBusy(busy) { enableButton.disabled = skipButton.disabled = busy; }
+async function continueToApp() {
+  try {
+    if (!followRedirect(await api("/oauth2/continue", { postLogin: true, oauth_query: oauthQuery }))) throw new FeedbackError(t.failed);
+  } catch (error) {
+    // 401: the session is gone, so this sign-in cannot be resumed either.
+    showStatus(error?.status === 401 ? t.flowExpired : error instanceof FeedbackError ? error.message : t.failed, "error");
+    setBusy(false);
+  }
+}
+// Remembers not to ask again in this browser. Never blocks the way to the app.
+async function stopAsking() {
+  try { await api("/passkey-setup/skip", {}); } catch {}
+}
+enableButton.addEventListener("click", async () => {
+  setBusy(true);
+  showStatus("");
+  try {
+    await addPasskey();
+  } catch (error) {
+    // InvalidStateError: a synced passkey of this account is already on the device.
+    if (error?.name !== "InvalidStateError") {
+      const expired = error?.status === 401 || error?.code === "SESSION_NOT_FRESH";
+      showStatus(expired ? t.flowExpired : error?.name === "SecurityError" ? t.setupUnsupported
+        : error instanceof FeedbackError ? error.message : t.setupFailed, "error");
+      skipButton.textContent = t.setupContinue;
+      setBusy(false);
+      return;
+    }
+    await stopAsking();
+  }
+  await continueToApp();
+});
+skipButton.addEventListener("click", async () => {
+  setBusy(true);
+  showStatus("");
+  await stopAsking();
+  await continueToApp();
+});
+passkeysUsable().then((usable) => {
+  if (usable) return;
+  setBusy(true);
+  continueToApp();
+});
+`, false, brand, { product: brand === "iDoris" ? "iDoris Passport" : undefined, passkey: true });
+}
+
+/** Lists, adds and deletes the signed-in user's passkeys. The API enforces the session and its age. */
+export function passkeysPage(request: Request, brand: string): Response {
+  const language = languageOf(request);
+  const t = passkeyCopy[language];
+  return page(language, t.manageTitle, "", `
+  <p class="sub">${escapeHtml(t.manageIntro)}</p>
+  <div id="methods" hidden>
+    <p id="no-passkeys" class="sent-to" hidden>${escapeHtml(t.noPasskeys)}</p>
+    <div id="passkeys"></div>
+    <p class="sub">${escapeHtml(t.systemDialog)}</p>
+    <button id="add" type="button">${escapeHtml(t.addPasskey)}</button>
+  </div>
+  <p class="center" id="login-row" hidden>
+    <span id="login-note"></span>
+    <a href="/sign-in?next=/passkeys">${escapeHtml(t.goToSignIn)}</a>
+  </p>`, `
+${PASSKEY_HELPERS}
+const methods = document.querySelector("#methods");
+const list = document.querySelector("#passkeys");
+const addButton = document.querySelector("#add");
+function showError(error, fallback) {
+  const stale = error?.code === "SESSION_NOT_FRESH";
+  if (stale || error?.status === 401) {
+    document.querySelector("#login-note").textContent = stale ? t.signInAgain : t.signInFirst;
+    document.querySelector("#login-row").hidden = false;
+    methods.hidden = true;
+    showStatus("");
+  } else showStatus(error instanceof FeedbackError ? error.message : fallback, "error");
+}
+function passkeyItem(passkey) {
+  const item = document.createElement("article");
+  const name = document.createElement("p");
+  const date = new Date(passkey.createdAt).toLocaleString(document.documentElement.lang, { dateStyle: "medium", timeStyle: "short" });
+  name.textContent = t.passkeyName + " · " + t.addedAt.replace("{date}", date);
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "secondary";
+  button.textContent = t.deletePasskey;
+  button.addEventListener("click", async () => {
+    if (!window.confirm(t.confirmDelete)) return;
+    button.disabled = true;
+    try {
+      await api("/airaccount/passkeys/delete", { credentialId: passkey.credentialId });
+      showStatus(t.passkeyDeleted);
+    } catch (error) {
+      button.disabled = false;
+      showError(error, t.failed);
+      if (methods.hidden) return;
+    }
+    await loadPasskeys();
+  });
+  item.append(name, button);
+  return item;
+}
+async function loadPasskeys() {
+  try {
+    const { passkeys } = await api("/airaccount/status");
+    list.replaceChildren(...passkeys.map(passkeyItem));
+    document.querySelector("#no-passkeys").hidden = passkeys.length > 0;
+    methods.hidden = false;
+  } catch (error) { showError(error, t.failed); }
+}
+addButton.addEventListener("click", async () => {
+  addButton.disabled = true;
+  showStatus("");
+  try {
+    await addPasskey();
+    showStatus(t.passkeyAdded);
+    await loadPasskeys();
+  } catch (error) {
+    if (error?.name === "InvalidStateError") showStatus(t.alreadyAdded);
+    else showError(error, error?.name === "SecurityError" ? t.addUnsupported : t.addFailed);
+  } finally {
+    addButton.disabled = false;
+  }
+});
+passkeysUsable().then((usable) => {
+  if (usable) return;
+  addButton.hidden = true;
+  showStatus(t.addUnsupported, "error");
+});
+loadPasskeys();
+`, false, brand, { product: brand === "iDoris" ? "iDoris Passport" : undefined, passkey: true });
 }

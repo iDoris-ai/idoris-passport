@@ -47,6 +47,12 @@ for (const [name, block] of [["", config], ...Object.entries(config.env ?? {})])
   }
 }
 
+for (const [name, block] of [["wrangler.jsonc", config], ...Object.entries(config.env ?? {}).map(([key, value]) => [`env.${key}`, value])]) {
+  if (block.vars?.AIRACCOUNT === "on" && block.vars.PASSKEY_SIGN_IN === "on") fail(`${name} vars must not set both AIRACCOUNT and PASSKEY_SIGN_IN to on.`);
+}
+if (config.vars?.AIRACCOUNT === "on") fail("AIRACCOUNT must not be on in the top-level vars. Use PASSKEY_SIGN_IN for passkey sign-in on passport.idoris.ai.");
+if (Object.hasOwn(config.env?.aastar?.vars ?? {}, "PASSKEY_SIGN_IN")) fail("env.aastar.vars must not contain PASSKEY_SIGN_IN.");
+
 const id = databaseId(target, label);
 if (envName === "aastar") {
   if (id === databaseId(config, "wrangler.jsonc")) fail("env.aastar must use a different DB database_id from the top level.");

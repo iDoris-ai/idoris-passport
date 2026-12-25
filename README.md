@@ -30,10 +30,33 @@ iDoris 的统一登录服务（Passport）。纯 [Better Auth](https://www.bette
 | `PILOTHOUSE_CLOUD_CONSOLE_REDIRECT_URIS` | Pilothouse Cloud 管理网页的授权码回调，规则与 `COMMUNITY_TOWN_REDIRECT_URIS` 相同，默认 `https://cloud-console.idoris.ai/auth/callback` 和会员中心 `https://my.idoris.ai/auth/callback`（两个 Pilothouse 网站共用这个网页客户端）。登出跳回地址不走这个变量，固定为 `https://cloud-console.idoris.ai/` 和 `https://my.idoris.ai/` |
 | `AIRACCOUNT` | 仅当值恰好为 `on` 时启用 AirAccount Passkey 登录；其他任何值（含未设置）行为与开关前一致 |
 | `ADMIN_EMAILS` | 社区审核管理员，逗号分隔，邮箱须已验证，匹配时忽略大小写。仅用 Worker secret 保存，部署检查禁止写入任何 `vars` 块。未配置时仍接收申请，管理员页面返回 404，日志会提示通知未发送 |
+| `PASSKEY_SIGN_IN` | 仅当值恰好为 `on` 时启用指纹 / Face ID 登录（见下）。不能与 `AIRACCOUNT=on` 同时使用，否则拒绝启动 |
 | `AIRACCOUNT_RP_ID` | AirAccount 的 WebAuthn rpId，默认 `aastar.io`（仅 `ENVIRONMENT=local` 可覆盖）；本地测试用 `localhost` |
 | `AIRACCOUNT_KMS_URL` | KMS 地址，默认 `https://kms.aastar.io`。非 `local` 环境必须使用 HTTPS，不能带用户名、密码、query 或 fragment。本地测试指向 loopback 假 KMS |
 | `AIRACCOUNT_KMS_API_KEY` | 可选，作为 `x-api-key` 发给 KMS（生产环境属 secret，用 `wrangler secret put`，不要写进 vars） |
 | `AIRACCOUNT_DEMO_REDIRECT_URIS` | `airaccount-demo-web` 客户端的网页回调，规则同 `COMMUNITY_TOWN_REDIRECT_URIS`，但路径可以是 `/auth/callback`（自己处理授权码的站）或 `/api/auth/callback/airaccount`（用 Better Auth `genericOAuth` 接入的站），默认 `https://demo.aastar.io/api/auth/callback/airaccount`；只在 `AIRACCOUNT=on` 时读取 |
+
+## 指纹 / Face ID 登录（`PASSKEY_SIGN_IN`）
+
+只给 `passport.idoris.ai` 增加 Passkey 登录：登录页最上方的指纹按钮、刚登录后的绑定提示页 `/passkey-setup`、管理页 `/passkeys`，以及绑定和删除后的通知邮件。Passkey 的 rpId 是 `aastar.io`，但不调用 KMS、不建钱包，也不新增 scope 或 claim。默认关闭，关闭时页面和接口与原来一致。
+
+| `AIRACCOUNT` | `PASSKEY_SIGN_IN` | 行为 |
+| --- | --- | --- |
+| 关 | 关 | 只有邮箱验证码和已配置的 Google / GitHub |
+| 关 | 开 | 只增加指纹登录、绑定页和管理页 |
+| 开 | 关 | `passport.aastar.io` 的现有行为 |
+| 开 | 开 | 拒绝启动，部署预检报错 |
+
+**前提**：`https://aastar.io/.well-known/webauthn` 必须直接（无跳转）返回 200、`Content-Type: application/json`，内容为 `{ "origins": ["https://passport.idoris.ai"] }`。这个文件失效时，指纹登录和绑定都会失败，用户只能用其他方式登录。
+
+**启用顺序**：
+
+1. 导出线上数据库备份，再执行迁移。`0003_passkey_login_only.sql` 会重建 `airAccountPasskey` 表，让 `kmsEndpoint` 和 `kmsKeyId` 可空。
+2. 开关保持关闭，部署代码。
+3. 确认上面的授权文件已上线且内容正确。
+4. 在 `wrangler.jsonc` 顶层 `vars` 加 `"PASSKEY_SIGN_IN": "on"`，重新部署并用真机验收。`env.aastar` 不能设置这一项。
+
+**回退**：删掉这个变量并重新部署。已绑定的 Passkey 留在数据库里，再次打开后仍可使用。
 
 ## 社区申请和审核
 
@@ -61,7 +84,9 @@ pnpm test        # 端到端测试：自动起 wrangler dev + 本地 D1 + 本地
 pnpm typecheck   # tsc --noEmit
 ```
 
-`pnpm test` 分三个阶段跑：`ENVIRONMENT=local` 下跑 `test/e2e.test.ts`（完整流程 + 否定用例，含 AIRACCOUNT 关闭时 `/airaccount` 404、airaccount 端点 404、`wallet` scope 被 `invalid_scope` 拒），再以 `ENVIRONMENT=production` 跑 `test/rate-limit.test.ts`（发码超限返回 429），最后以 `AIRACCOUNT=on`、`AIRACCOUNT_RP_ID=localhost`、`BETTER_AUTH_URL=http://localhost:<端口>` 加一个 loopback 假 KMS 跑 `test/airaccount.test.ts`（软件认证器走 HTTP 层 WebAuthn）。每个用例用独立邮箱并取该邮箱最新一封邮件里的验证码。断言覆盖：JWKS 含 EdDSA 公钥、OIDC 发现文档（含 `scopes_supported` 为 openid/offline_access/email；开关开时再含 wallet）、authorize 跳 /sign-in、发验证码 → 验证 → 首次授权必须出现并提交同意页 → 拿到原生 scheme 回调、PKCE 换 token、JWKS 验签 id_token（alg/iss/aud/nonce/sub）、refresh_token 换新 id_token、缺 code_challenge 的 authorize 被拒、授权码二次使用被拒、refresh 轮换后旧 token 失效且重放使整组作废、authorize 上未登记的 redirect_uri 不进入登录页、未登记 `email` 的客户端单独申请 `email`、以及任何客户端申请 `profile` 被 `invalid_scope` 拒绝、`pilothouse-macos` / `community-town-web` / 只申请 `openid` 的 `pilothouse-cloud-console` 即使带 `claims` 请求 email 时 UserInfo 与 id_token 都不含 `email` 或 `email_verified`、`pilothouse-cloud-console` 以 `openid email` 换到的 id_token 与 UserInfo 含 `email` 与 `email_verified` 且无 refresh_token、已登录会话调用 create/list/update/delete-client 均 401、错误 code_verifier / redirect_uri / 未登记 client_id 被拒、同邮箱 sub 稳定、不同邮箱 sub 不同、生产配置下发码超限 429；AirAccount 阶段覆盖：发现文档含 wallet、邮箱 OTP 登录后 register/options + register/verify 绑定成功且 /airaccount/status 可见、退出后仅用 Passkey 走完整 OIDC（authorize → sign-in/options → sign-in/verify 带 oauth_query → 同意 → 回调 code → 换 token → EdDSA 验签；插件第一阶段 address 为空，断言 id_token 不含 wallet_address/chain_id）、错误 origin 断言 401、未登录调 register/options 401。另用本地 D1 写入模拟地址，核验仅申请 `openid`、同意 `openid wallet` 和解绑后 `id_token` 与 UserInfo 的钱包字段。
+`pnpm test` 分四个阶段跑：`ENVIRONMENT=local` 下跑 `test/e2e.test.ts`（完整流程 + 否定用例，含 AIRACCOUNT 关闭时 `/airaccount` 404、airaccount 端点 404、`wallet` scope 被 `invalid_scope` 拒），再以 `ENVIRONMENT=production` 跑 `test/rate-limit.test.ts`（发码超限返回 429），最后以 `AIRACCOUNT=on`、`AIRACCOUNT_RP_ID=localhost`、`BETTER_AUTH_URL=http://localhost:<端口>` 加一个 loopback 假 KMS 跑 `test/airaccount.test.ts`（软件认证器走 HTTP 层 WebAuthn）。每个用例用独立邮箱并取该邮箱最新一封邮件里的验证码。断言覆盖：JWKS 含 EdDSA 公钥、OIDC 发现文档（含 `scopes_supported` 为 openid/offline_access/email；开关开时再含 wallet）、authorize 跳 /sign-in、发验证码 → 验证 → 首次授权必须出现并提交同意页 → 拿到原生 scheme 回调、PKCE 换 token、JWKS 验签 id_token（alg/iss/aud/nonce/sub）、refresh_token 换新 id_token、缺 code_challenge 的 authorize 被拒、授权码二次使用被拒、refresh 轮换后旧 token 失效且重放使整组作废、authorize 上未登记的 redirect_uri 不进入登录页、未登记 `email` 的客户端单独申请 `email`、以及任何客户端申请 `profile` 被 `invalid_scope` 拒绝、`pilothouse-macos` / `community-town-web` / 只申请 `openid` 的 `pilothouse-cloud-console` 即使带 `claims` 请求 email 时 UserInfo 与 id_token 都不含 `email` 或 `email_verified`、`pilothouse-cloud-console` 以 `openid email` 换到的 id_token 与 UserInfo 含 `email` 与 `email_verified` 且无 refresh_token、已登录会话调用 create/list/update/delete-client 均 401、错误 code_verifier / redirect_uri / 未登记 client_id 被拒、同邮箱 sub 稳定、不同邮箱 sub 不同、生产配置下发码超限 429；AirAccount 阶段覆盖：发现文档含 wallet、邮箱 OTP 登录后 register/options + register/verify 绑定成功且 /airaccount/status 可见、退出后仅用 Passkey 走完整 OIDC（authorize → sign-in/options → sign-in/verify 带 oauth_query → 同意 → 回调 code → 换 token → EdDSA 验签；插件第一阶段 address 为空，断言 id_token 不含 wallet_address/chain_id）、错误 origin 断言 401、未登录调 register/options 401。另用本地 D1 写入模拟地址，核验仅申请 `openid`、同意 `openid wallet` 和解绑后 `id_token` 与 UserInfo 的钱包字段。
+
+第四阶段测 `PASSKEY_SIGN_IN=on`：`test/passkey-unit.test.ts` 在进程内用生产配置运行 Worker（开关组合、限流、Google / GitHub、授权过期、发信失败、迁移 0003），`test/passkey.test.ts` 在 `wrangler dev` 上跑完整 OIDC 流程，并确认假 KMS 没有收到请求。端口可用 `TEST_PORT`、`TEST_PORT_PROD`、`TEST_PORT_AIR`、`TEST_PORT_PASSKEY` 指定。
 
 ## 部署
 
@@ -197,6 +222,7 @@ Pilothouse Cloud 管理网页是第一方公开客户端（`kind: web`），写�
 src/auth.ts               Better Auth 配置（jwt / oauthProvider / emailOTP 插件）
 src/index.ts              Worker 入口：/sign-in、/consent、well-known、/api/auth 转发
 src/pages.ts              登录页 / 同意页（中英双语、内联、CSP nonce）
+src/passkey.ts            指纹登录绑定提示的出现条件与「已提示」cookie（PASSKEY_SIGN_IN=on）
 src/trusted-clients.ts    第一方客户端的代码声明（clientDiscovery 扩展）
 src/communities.ts        社区申请、审核、停用与邮件通知
 src/community-applications.ts   申请校验、限额、客户端开通与首页站点
@@ -211,6 +237,9 @@ test/e2e.test.ts                 端到端测试（开关关闭）
 test/community-store.test.ts     内存 SQLite 测试，覆盖回滚、邮件失败和公开列表
 test/communities.test.ts         社区申请与审核端到端测试（第三阶段）
 test/airaccount.test.ts         AirAccount Passkey 端到端测试（开关打开，第三阶段）
+test/passkey-unit.test.ts        指纹登录的进程内测试（生产配置，第四阶段）
+test/passkey.test.ts             指纹登录端到端测试（第四阶段）
+test/passkey-browser.ts          上面两个测试共用的浏览器模拟
 test/authenticator.ts            软件 WebAuthn 认证器（来自插件仓库 test/authenticator.ts）
 ```
 
