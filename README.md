@@ -24,7 +24,7 @@ iDoris 的统一登录服务（Passport）。纯 [Better Auth](https://www.bette
 | `MAIL_FROM` | 发信发件人 |
 | `RESEND_API_KEY` | Resend API key；缺失时发码接口直接失败 |
 | `RESEND_API_URL` | 仅本地测试：指向 loopback 收信服务 |
-| `ENVIRONMENT` | `local` 时放宽限流；生产保持 3 次/60 秒 |
+| `ENVIRONMENT` | `local` 时放宽验证码限流；生产按 `src/rate-limit.ts` 执行：同一 IP 每分钟可发送、校验验证码各 200 次（每小时最多发 1000 封），同一邮箱每分钟最多 3 封、每小时最多 10 封 |
 | `PILOTHOUSE_REDIRECT_URI` | Pilothouse 原生回调地址，默认 `dev.pilothouse.passport:/callback`；只接受「反向域名 scheme + `:/callback`」的无 host 格式（如本地预览构建用 `dev.pilothouse.preview:/callback`），非法值启动时报错 |
 | `COMMUNITY_TOWN_REDIRECT_URIS` | Community Town 网页回调，逗号分隔可多个，默认 `https://town.aastar.io/auth/callback`；每项必须是 `https://<host>/auth/callback`（仅 `127.0.0.1` / `localhost` 允许 `http:`，供本地开发），不得带用户名密码、query、hash（末尾单独的 `?`、`#` 也不行），且须与规范化形式一致，非法值启动时报错。回环 `http:` 回调只在 `ENVIRONMENT=local` 时可用，其他环境（含未设置）里配置了也会在授权时被拒 |
 | `PILOTHOUSE_CLOUD_CONSOLE_REDIRECT_URIS` | Pilothouse Cloud 管理网页的授权码回调，规则与 `COMMUNITY_TOWN_REDIRECT_URIS` 相同，默认 `https://cloud-console.idoris.ai/auth/callback` 和会员中心 `https://my.idoris.ai/auth/callback`（两个 Pilothouse 网站共用这个网页客户端）。登出跳回地址不走这个变量，固定为 `https://cloud-console.idoris.ai/` 和 `https://my.idoris.ai/` |
@@ -203,6 +203,7 @@ src/community-applications.ts   申请校验、限额、客户端开通与首页
 src/community-pages.ts    双语申请和审核页面
 src/email/resend.ts       Resend HTTP API 发信（支持 RESEND_API_URL 本地截获）
 migrations/               Better Auth 迁移和社区申请表建表 SQL
+src/rate-limit.ts                登录各接口的限流（按一个班共用一个 IP 设计）与每个邮箱的发码上限
 scripts/generate-migrations.ts   重新生成 migrations
 scripts/register-client.ts       按配置登记和核验第一方客户端
 scripts/run-tests.mjs            e2e 测试编排（wrangler dev + 本地 D1 + 邮件截获 + loopback 假 KMS）
