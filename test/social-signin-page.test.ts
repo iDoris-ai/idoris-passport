@@ -3,7 +3,8 @@ import { test } from "node:test";
 import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { enabledSocialProviders, socialProviders } from "../src/auth.ts";
-import { consentPage, signInPage } from "../src/pages.ts";
+import { adminPage, applyPage, notAdminPage } from "../src/community-pages.ts";
+import { airAccountCopy, consentPage, copy, languageOf, signInPage } from "../src/pages.ts";
 
 function html(providers: readonly { id: string; name: string }[], search = "") {
   return signInPage(new Request(`https://passport.idoris.ai/sign-in${search}`), false, "iDoris", providers).text();
@@ -30,6 +31,69 @@ test("iDoris sign-in in Chinese names Passport and does not say sign in to iDori
   assert.match(page, /<title>登录 · iDoris Passport<\/title>/);
   assert.equal(page.includes("登录 iDoris"), false);
   assert.match(page, /"signIn":"登录"/);
+});
+
+test("iDoris sign-in in Thai names Passport and renders thai copy", async () => {
+  const page = await signInPage(new Request("https://passport.idoris.ai/sign-in", {
+    headers: { "accept-language": "th-TH,th;q=0.9" },
+  }), false, "iDoris").text();
+  assert.match(page, /<html lang="th">/);
+  assert.match(page, /<h1>เข้าสู่ระบบ<\/h1>/);
+  assert.match(page, /<title>เข้าสู่ระบบ · iDoris Passport<\/title>/);
+  assert.equal(page.includes('"signIn":"เข้าสู่ระบบ iDoris"'), false);
+  assert.match(page, /"signIn":"เข้าสู่ระบบ"/);
+  assert.match(page, /เข้าสู่ระบบด้วยรหัสทางอีเมล/);
+  assert.match(page, /"X-Idoris-Language": "th"/);
+});
+
+test("the thai consent page renders thai copy", async () => {
+  const page = await consentPage(new Request("https://passport.idoris.ai/consent", {
+    headers: { "accept-language": "th-TH,th;q=0.9" },
+  }), "iDoris").text();
+  assert.match(page, /<html lang="th">/);
+  assert.match(page, /<h1>ยืนยันการอนุญาต<\/h1>/);
+  assert.match(page, /สิทธิ์ที่ขอ/);
+  assert.match(page, />อนุญาต</);
+  assert.match(page, />ปฏิเสธ</);
+});
+
+test("languageOf recognizes a th or zh prefix and defaults to en", () => {
+  const of = (acceptLanguage: string) => languageOf(new Request("https://passport.idoris.ai/", {
+    headers: { "accept-language": acceptLanguage },
+  }));
+  assert.equal(of("th-TH,th;q=0.9"), "th");
+  assert.equal(of("TH"), "th");
+  assert.equal(of("zh-CN,zh;q=0.9"), "zh");
+  assert.equal(of("en,th;q=0.9"), "en");
+  assert.equal(of("fr-FR"), "en");
+});
+
+test("zh, en and th copy tables have identical keys and no empty strings", () => {
+  const tables = { copy, airAccountCopy } as unknown as Record<string, Record<string, Record<string, string>>>;
+  for (const [name, table] of Object.entries(tables)) {
+    const enKeys = Object.keys(table.en).sort();
+    for (const lang of ["zh", "th"] as const) {
+      assert.deepEqual(Object.keys(table[lang]).sort(), enKeys, `${name}.${lang} keys must match en`);
+    }
+    for (const lang of ["zh", "en", "th"] as const) {
+      for (const [key, value] of Object.entries(table[lang])) {
+        assert.ok(typeof value === "string" && value.trim() !== "", `${name}.${lang}.${key} must be a non-empty string`);
+      }
+    }
+  }
+});
+
+test("community pages fall back to the english page for thai requests", async () => {
+  const apply = await applyPage("th", "iDoris", undefined, []).text();
+  assert.match(apply, /<html lang="en">/);
+  assert.match(apply, /<h1>Apply to use AirAccount<\/h1>/);
+  assert.doesNotMatch(apply, /lang="th"/);
+  const admin = await adminPage("th", "iDoris", []).text();
+  assert.match(admin, /<html lang="en">/);
+  assert.match(admin, /<h1>Review community applications<\/h1>/);
+  const notAdmin = await notAdminPage("th", "iDoris", "teacher@example.com").text();
+  assert.match(notAdmin, /<html lang="en">/);
+  assert.match(notAdmin, /<h1>Admin account required<\/h1>/);
 });
 
 test("sign-in page renders one button per configured provider and posts to Better Auth", async () => {

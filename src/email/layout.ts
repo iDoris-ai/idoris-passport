@@ -12,7 +12,7 @@ const IDORIS = "iDoris";
 const IDORIS_SITE = "https://idoris.ai";
 
 /** "bilingual" mails carry Chinese and English side by side in one message. */
-export type MailLanguage = "zh" | "en" | "bilingual";
+export type MailLanguage = "zh" | "en" | "th" | "bilingual";
 
 export type MailBlock =
   /** A paragraph of plain text; line breaks are kept. */
@@ -82,7 +82,9 @@ function footerLines(language: MailLanguage, address: string): string[] {
   const zh = address ? `如果有时没收到我们的邮件，请查看垃圾邮件箱，发件人 ${address}。` : "如果有时没收到我们的邮件，请查看垃圾邮件箱。";
   const en = address ? `If our emails sometimes don't arrive, please check your spam folder. Sender: ${address}.`
     : "If our emails sometimes don't arrive, please check your spam folder.";
-  return language === "zh" ? [zh] : language === "en" ? [en] : [zh, en];
+  const th = address ? `หากบางครั้งคุณไม่ได้รับอีเมลจากเรา โปรดตรวจสอบโฟลเดอร์สแปม ผู้ส่ง: ${address}`
+    : "หากบางครั้งคุณไม่ได้รับอีเมลจากเรา โปรดตรวจสอบโฟลเดอร์สแปม";
+  return language === "zh" ? [zh] : language === "en" ? [en] : language === "th" ? [th] : [zh, en];
 }
 
 function paragraph(text: string, margin = "0 0 16px"): string {
@@ -124,6 +126,7 @@ function renderBlock(block: MailBlock, language: MailLanguage): string {
       const href = safeHref(block.href);
       const caption = language === "zh" ? "按钮打不开时，复制下面的链接到浏览器："
         : language === "en" ? "If the button doesn't work, copy this link into your browser:"
+        : language === "th" ? "หากปุ่มใช้งานไม่ได้ โปรดคัดลอกลิงก์ด้านล่างไปเปิดในเบราว์เซอร์:"
         : "按钮打不开时，复制链接到浏览器 / If the button doesn't work, copy this link:";
       const button = href
         ? `<div style="margin:4px 0 14px">` + anchor(href, block.label,
@@ -147,6 +150,7 @@ export function brandedEmail({ language, brand, from, eyebrow, title, blocks, te
     : escapeHtml(line));
   const idoris = brand === IDORIS;
   const tagline = language === "en" ? "Doris and Cherry are here with you" : language === "zh" ? "Doris 和 Cherry 陪着你"
+    : language === "th" ? "Doris และ Cherry อยู่เคียงข้างคุณ"
     : "Doris 和 Cherry 陪着你 · Doris and Cherry are here with you";
   const header = idoris
     ? `<tr><td><img src="${HEADER_IMAGE_URL}" width="600" alt="iDoris" style="display:block;width:100%;max-width:600px;height:auto;border:0"></td></tr>`
@@ -156,7 +160,7 @@ export function brandedEmail({ language, brand, from, eyebrow, title, blocks, te
     ? `<span style="color:${ORANGE};font-weight:700">i</span><span style="font-weight:700;color:#fff">DORIS</span> · ${escapeHtml(tagline)} · ` +
       `<a href="${IDORIS_SITE}" target="_blank" rel="noopener" style="color:#ddd">idoris.ai</a>`
     : `<span style="font-weight:700;color:#fff">${escapeHtml(brand)}</span>`;
-  const html = `<!doctype html><html lang="${language === "en" ? "en" : "zh-CN"}"><head><meta charset="utf-8">` +
+  const html = `<!doctype html><html lang="${language === "en" ? "en" : language === "th" ? "th" : "zh-CN"}"><head><meta charset="utf-8">` +
     `<meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title></head>` +
     `<body style="margin:0;padding:0;background:#FAF6F0">` +
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FAF6F0"><tr><td align="center" style="padding:24px 12px">` +

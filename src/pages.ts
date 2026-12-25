@@ -1,8 +1,8 @@
 import { BRAND_LOGO_PATH, DORIS_MASCOT_PATH, brandLogo } from "./brand-assets.ts";
 
-export type Language = "zh" | "en";
+export type Language = "zh" | "en" | "th";
 
-const copy = {
+export const copy = {
   zh: {
     signIn: "登录 {brand}",
     subtitle: "使用邮箱验证码登录，完成应用授权。",
@@ -57,9 +57,36 @@ const copy = {
     consentDone: "Authorization complete",
     unknownApp: "Unknown app",
   },
+  th: {
+    signIn: "เข้าสู่ระบบ {brand}",
+    subtitle: "เข้าสู่ระบบด้วยรหัสทางอีเมลเพื่อดำเนินการต่อในแอป",
+    email: "อีเมล",
+    send: "ส่งรหัส",
+    codeTitle: "กรอกรหัส",
+    sentTo: "ส่งรหัสไปยัง",
+    changeEmail: "เปลี่ยนอีเมล",
+    code: "รหัส 6 หลัก",
+    confirm: "เข้าสู่ระบบ",
+    resend: "ส่งรหัสอีกครั้ง",
+    signedIn: "เข้าสู่ระบบแล้ว",
+    failed: "เกิดข้อผิดพลาด โปรดลองอีกครั้ง",
+    rateLimited: "ส่งคำขอบ่อยเกินไป โปรดรอสักครู่",
+    badRedirect: "ลิงก์ปลายทางหลังเข้าสู่ระบบไม่ถูกต้อง",
+    continueWith: "เข้าสู่ระบบด้วย {name}",
+    providerDenied: "ยกเลิกการเข้าสู่ระบบแล้ว สามารถลองอีกครั้งได้",
+    or: "หรือ",
+    consent: "ยืนยันการอนุญาต",
+    app: "แอป",
+    permissions: "สิทธิ์ที่ขอ",
+    defaultPermissions: "อ่านข้อมูลพื้นฐานของคุณ (openid) และการเข้าถึงแบบออฟไลน์ (offline_access)",
+    allow: "อนุญาต",
+    deny: "ปฏิเสธ",
+    consentDone: "อนุญาตเรียบร้อยแล้ว",
+    unknownApp: "แอปที่ไม่รู้จัก",
+  },
 } as const;
 
-const airAccountCopy = {
+export const airAccountCopy = {
   zh: {
     airAccountLogin: "用 AirAccount 登录",
     orDivider: "或",
@@ -85,6 +112,19 @@ const airAccountCopy = {
     needLogin: "Sign in to manage your AirAccount",
     relogin: "Go to sign in",
     sessionStale: "Your session is no longer fresh; please sign in again",
+  },
+  th: {
+    airAccountLogin: "เข้าสู่ระบบด้วย AirAccount",
+    orDivider: "หรือ",
+    airAccountTitle: "AirAccount",
+    airAccountSubtitle: "ผูกหรือดู AirAccount Passkey ของคุณ",
+    boundPasskeys: "Passkey ที่ผูกไว้",
+    noPasskeys: "ยังไม่มี AirAccount ที่ผูกไว้",
+    bind: "ผูก Passkey ของ AirAccount",
+    boundOk: "ผูก Passkey แล้ว",
+    needLogin: "ต้องเข้าสู่ระบบก่อนจึงจะจัดการ AirAccount ได้",
+    relogin: "ไปยังหน้าเข้าสู่ระบบ",
+    sessionStale: "คุณเข้าสู่ระบบไว้นานเกินไป โปรดเข้าสู่ระบบอีกครั้งก่อนผูก",
   },
 } as const;
 
@@ -140,7 +180,8 @@ function publicKeyCredentialToJson(credential) {
 `;
 
 export function languageOf(request: Request): Language {
-  return (request.headers.get("accept-language") ?? "").toLowerCase().startsWith("zh") ? "zh" : "en";
+  const accept = (request.headers.get("accept-language") ?? "").toLowerCase();
+  return accept.startsWith("th") ? "th" : accept.startsWith("zh") ? "zh" : "en";
 }
 
 /** The copy for one language with the deployment's brand name filled in. */
@@ -156,7 +197,7 @@ export function page(language: Language, title: string, oauthQuery: string, cont
   const shown = options.product ?? brand;
   if (options.product) t.signIn = title;
   const html = `<!doctype html>
-<html lang="${language === "zh" ? "zh-CN" : "en"}">
+<html lang="${language === "zh" ? "zh-CN" : language === "th" ? "th" : "en"}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -331,7 +372,7 @@ export function signInPage(
   const social = providers.filter((provider) => provider.id && provider.name);
   // This deployment is iDoris Passport. The heading is the action, not "sign in to iDoris".
   const product = brand === "iDoris" ? "iDoris Passport" : undefined;
-  const heading = product ? (language === "zh" ? "登录" : "Sign in") : t.signIn;
+  const heading = product ? (language === "zh" ? "登录" : language === "th" ? "เข้าสู่ระบบ" : "Sign in") : t.signIn;
   const socialHtml = social.length === 0 ? "" : `
   <p class="center">${escapeHtml(t.or)}</p>
   ${social.map((provider) => `<button type="button" class="secondary social" data-social="${escapeHtml(provider.id)}">${SOCIAL_MARKS[provider.id] ?? ""}<span>${escapeHtml(t.continueWith.replace("{name}", provider.name))}</span></button>`).join("\n  ")}`;

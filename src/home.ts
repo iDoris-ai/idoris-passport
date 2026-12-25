@@ -238,7 +238,8 @@ function siteCard(site: ListedSite, demoLabel: string): string {
 export function homePage(request: Request, brand: string, sites: ListedSite[], logoPath: string | null, environment = "production",
   verified: VerifiedClient | null = null): Response {
   const language = languageOf(request);
-  const t = copy[language];
+  // The home page has no Thai copy yet: a th request gets the English page.
+  const t = copy[language === "zh" ? "zh" : "en"];
   const pageUrl = new URL(request.url);
   const origin = pageUrl.origin;
   const clientId = integrationClientId(pageUrl.searchParams.get("client_id"));

@@ -250,13 +250,19 @@ export function authOptions(
           if (!env.RESEND_API_KEY) throw new Error("RESEND_API_KEY is not configured; cannot send the sign-in code");
           const headers = request?.headers;
           const brand = brandName(env);
-          const language = headers?.get("x-idoris-language") === "zh" ? "zh"
-            : (headers?.get("accept-language") ?? "").toLowerCase().startsWith("zh") ? "zh" : "en";
+          // A valid x-idoris-language (zh/th/en) wins; any other value falls
+          // back to Accept-Language, matched the same way as the pages.
+          const header = headers?.get("x-idoris-language");
+          const accept = (headers?.get("accept-language") ?? "").toLowerCase();
+          const language = header === "zh" || header === "th" || header === "en" ? header
+            : accept.startsWith("th") ? "th" : accept.startsWith("zh") ? "zh" : "en";
           const result = await sendResendEmail({
             apiKey: env.RESEND_API_KEY,
             from: env.MAIL_FROM,
             to: email,
-            subject: language === "zh" ? `你的 ${brand} 登录验证码` : `Your ${brand} sign-in code`,
+            subject: language === "zh" ? `你的 ${brand} 登录验证码`
+              : language === "th" ? `รหัสเข้าสู่ระบบ ${brand} ของคุณ`
+              : `Your ${brand} sign-in code`,
             ...signInCodeEmail(env.MAIL_FROM, brand, language, otp),
             tag: "idoris_sign_in_otp",
             endpoint: env.RESEND_API_URL,
