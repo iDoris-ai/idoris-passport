@@ -220,6 +220,15 @@ export const FIRST_PARTY_CLIENTS: readonly FirstPartyClientSpec[] = [
       : ["https://edu.idoris.ai/auth/callback"],
   },
   {
+    // The gate in front of the staff-only sites; each site checks the email domain itself.
+    clientId: "idoris-subsites-web",
+    name: "iDoris internal sites",
+    kind: "web",
+    scopes: ["openid", "email"],
+    grantTypes: ["authorization_code"],
+    redirectUris: () => ["https://e.idoris.ai/auth/callback", "https://cloud.idoris.ai/auth/callback"],
+  },
+  {
     clientId: PILOTHOUSE_CLOUD_CONSOLE_CLIENT_ID,
     name: "Pilothouse Cloud Console",
     kind: "web",
