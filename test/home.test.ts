@@ -119,6 +119,15 @@ test("accept-language is matched the same way as the other pages: only a zh pref
   assert.match(en, /Sign in to every community with AirAccount/);
 });
 
+test("a thai accept-language still renders the english home page", async () => {
+  const html = await render("th-TH,th;q=0.9").text();
+  assert.match(html, /<html lang="en">/);
+  assert.match(html, /<h1>Sign in to every community with AirAccount<\/h1>/);
+  assert.match(html, /Apply to connect/);
+  assert.doesNotMatch(html, /lang="th"/);
+  assert.doesNotMatch(html, /เข้าสู่ระบบ/);
+});
+
 test("the provider subpath supports the Better Auth prompt", async () => {
   const config = airAccountProvider({ clientId: "client-123" });
   assert.equal(config.providerId, "airaccount");

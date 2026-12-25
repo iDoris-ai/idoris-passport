@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { authOptions } from "../src/auth.ts";
 import { brandedEmail, escapeHtml, HEADER_IMAGE_URL, safeHref, senderAddress } from "../src/email/layout.ts";
 import {
   communityApprovedEmail, communityReceivedEmail, communityRejectedEmail, communityReviewEmail, signInCodeEmail,
@@ -36,6 +37,58 @@ test("sign-in code mail keeps the text, adds the footer and shows the code in th
   assert.ok(!zh.text.includes("spam folder"));
   assertLayout(zh.html);
   assert.ok(zh.html.includes("654321") && zh.html.includes('lang="zh-CN"'));
+
+  const th = signInCodeEmail(FROM, "iDoris", "th", "123456");
+  assert.ok(th.text.startsWith("รหัสเข้าสู่ระบบ iDoris ของคุณคือ 123456 ใช้ได้ภายใน 10 นาที หากคุณไม่ได้ขอรหัสนี้ สามารถละเว้นอีเมลฉบับนี้ได้\n\n"));
+  assert.ok(th.text.endsWith("หากบางครั้งคุณไม่ได้รับอีเมลจากเรา โปรดตรวจสอบโฟลเดอร์สแปม ผู้ส่ง: no-reply@idoris.ai"));
+  assert.ok(!th.text.includes("spam folder") && !th.text.includes("垃圾邮件箱"));
+  assertLayout(th.html);
+  assert.ok(th.html.includes('lang="th"'));
+  assert.ok(th.html.includes("รหัสเข้าสู่ระบบ iDoris ของคุณ"));
+  assert.match(th.html, /letter-spacing:\.3em;color:#F28C28">123456<\/td>/);
+});
+
+test("the sign-in code mail language follows x-idoris-language first, then accept-language", async () => {
+  const sent: { subject: string; text: string }[] = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (_input: unknown, init?: { body?: unknown }) => {
+    sent.push(JSON.parse(String(init?.body)) as { subject: string; text: string });
+    return new Response("{}", { status: 200 });
+  }) as typeof fetch;
+  try {
+    const options = authOptions({
+      BETTER_AUTH_URL: "https://passport.idoris.ai",
+      BETTER_AUTH_SECRET: "x".repeat(32),
+      MAIL_FROM: FROM,
+      RESEND_API_KEY: "test-key",
+    });
+    const plugin = options.plugins?.find((p) => p.id === "email-otp") as unknown as {
+      options: { sendVerificationOTP: (data: { email: string; otp: string; type: string }, request?: Request) => Promise<void> };
+    };
+    assert.ok(plugin, "the email-otp plugin is registered");
+    const send = (headers: Record<string, string>) => plugin.options.sendVerificationOTP(
+      { email: "teacher@example.com", otp: "123456", type: "sign-in" },
+      new Request("https://passport.idoris.ai/api/auth/email-otp/send-verification-otp", { headers }),
+    );
+    await send({ "x-idoris-language": "th" });
+    await send({ "x-idoris-language": "th", "accept-language": "zh-CN" });
+    await send({ "x-idoris-language": "en", "accept-language": "zh-CN" });
+    await send({ "x-idoris-language": "fr", "accept-language": "th-TH,th;q=0.9" });
+    await send({ "accept-language": "th-TH,th;q=0.9" });
+    await send({ "accept-language": "zh-CN" });
+    await send({});
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+  assert.equal(sent.length, 7);
+  assert.equal(sent[0].subject, "รหัสเข้าสู่ระบบ iDoris ของคุณ");
+  assert.ok(sent[0].text.startsWith("รหัสเข้าสู่ระบบ iDoris ของคุณคือ 123456"), "the thai body matches the subject wording");
+  assert.equal(sent[1].subject, "รหัสเข้าสู่ระบบ iDoris ของคุณ", "a valid header beats accept-language");
+  assert.equal(sent[2].subject, "Your iDoris sign-in code", "a valid en header beats a zh accept-language");
+  assert.equal(sent[3].subject, "รหัสเข้าสู่ระบบ iDoris ของคุณ", "an invalid header falls back to accept-language");
+  assert.equal(sent[4].subject, "รหัสเข้าสู่ระบบ iDoris ของคุณ");
+  assert.equal(sent[5].subject, "你的 iDoris 登录验证码");
+  assert.equal(sent[6].subject, "Your iDoris sign-in code");
 });
 
 test("community mails escape every dynamic value and keep the text links", () => {

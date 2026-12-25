@@ -5,23 +5,27 @@ import { brandedEmail } from "./layout.ts";
 
 type Mail = { text: string; html: string };
 
-export function signInCodeEmail(from: string, brand: string, language: "zh" | "en", otp: string): Mail {
+export function signInCodeEmail(from: string, brand: string, language: "zh" | "en" | "th", otp: string): Mail {
   const zh = language === "zh";
+  const th = language === "th";
   return brandedEmail({
     language,
     brand,
     from,
-    eyebrow: zh ? "登录验证码" : "SIGN-IN CODE",
-    title: zh ? `你的 ${brand} 登录验证码` : `Your ${brand} sign-in code`,
+    eyebrow: zh ? "登录验证码" : th ? "รหัสเข้าสู่ระบบ" : "SIGN-IN CODE",
+    title: zh ? `你的 ${brand} 登录验证码` : th ? `รหัสเข้าสู่ระบบ ${brand} ของคุณ` : `Your ${brand} sign-in code`,
     blocks: [
-      { kind: "text", text: zh ? `你的 ${brand} 登录验证码是：` : `Your ${brand} sign-in code is:` },
+      { kind: "text", text: zh ? `你的 ${brand} 登录验证码是：` : th ? `รหัสเข้าสู่ระบบ ${brand} ของคุณคือ:` : `Your ${brand} sign-in code is:` },
       { kind: "code", code: otp },
       { kind: "text", text: zh ? "10 分钟内有效。如果不是你本人操作，请忽略此邮件。"
+        : th ? "ใช้ได้ภายใน 10 นาที หากคุณไม่ได้ขอรหัสนี้ สามารถละเว้นอีเมลฉบับนี้ได้"
         : "It expires in 10 minutes. If you did not request it, ignore this email." },
     ],
     text: zh
       ? `你的 ${brand} 登录验证码是 ${otp}，10 分钟内有效。如果不是你本人操作，请忽略此邮件。`
-      : `Your ${brand} sign-in code is ${otp}. It expires in 10 minutes. If you did not request it, ignore this email.`,
+      : th
+        ? `รหัสเข้าสู่ระบบ ${brand} ของคุณคือ ${otp} ใช้ได้ภายใน 10 นาที หากคุณไม่ได้ขอรหัสนี้ สามารถละเว้นอีเมลฉบับนี้ได้`
+        : `Your ${brand} sign-in code is ${otp}. It expires in 10 minutes. If you did not request it, ignore this email.`,
   });
 }
 

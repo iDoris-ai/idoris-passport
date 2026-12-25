@@ -93,6 +93,8 @@ function summary(row: Row, t: typeof copy.en) {
 }
 
 export function applyPage(language: Language, brand: string, user: { email: string; emailVerified: boolean } | undefined, rows: Row[], submitted = false) {
+  // The community pages have no Thai copy yet: a th request gets the English page.
+  if (language === "th") language = "en";
   const t = copy[language];
   if (!user) return page(language, t.title, "", `
     <p>${t.intro}</p><a class="primary" href="/sign-in?next=/apply">${t.login}</a>`, "", false, brand, { logo: true });
@@ -123,6 +125,8 @@ export function applyPage(language: Language, brand: string, user: { email: stri
 }
 
 export function notAdminPage(language: Language, brand: string, email: string) {
+  // The community pages have no Thai copy yet: a th request gets the English page.
+  if (language === "th") language = "en";
   const zh = language === "zh";
   const body = `<p>${zh ? "当前登录的账号是" : "You are signed in as"} <strong>${escape(email)}</strong>${zh
     ? "，它不是管理员账号。请退出后用管理员邮箱登录。" : ", which is not an admin account. Sign out and sign in with the admin email."}</p>
@@ -173,6 +177,8 @@ select(rows.some((row) => row.dataset.id === wanted) ? wanted : rows[0]?.dataset
 `;
 
 export function adminPage(language: Language, brand: string, rows: Row[], q = "") {
+  // The community pages have no Thai copy yet: a th request gets the English page.
+  if (language === "th") language = "en";
   const t = copy[language];
   const status = (row: Row) => row.disabled ? t.disabled : t[row.status];
   const host = (row: Row) => { try { return new URL(row.websiteUrl).host; } catch { return row.websiteUrl; } };
