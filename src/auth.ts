@@ -7,6 +7,7 @@ import { airAccount, airAccountWalletClaims, WALLET_SCOPE, type AirAccountOption
 import { passkeyChangedEmail, signInCodeEmail } from "./email/messages.ts";
 import { sendResendEmail } from "./email/resend.ts";
 import { passkeyPrompt, shouldOfferPasskey } from "./passkey.ts";
+import { codeSendBlocked, consume, IP_RULES } from "./rate-limit.ts";
 import { createCommunityClientDiscovery, createFirstPartyClientDiscovery, isLoopbackHttpRedirect, resolveFirstPartyClients } from "./trusted-clients.ts";
 
 export const AUTH_PATH = "/api/auth";
@@ -216,14 +217,12 @@ export function authOptions(
       enabled: true,
       storage: "database",
       // Local e2e runs drive many OTP sign-ins through one server; relax the
-      // strict default windows only in the local environment. Production
-      // keeps the email-otp plugin's own rules, which override these paths:
-      // /email-otp/send-verification-otp and /sign-in/email-otp are both
-      // limited to 3 requests per 60 seconds.
+      // code limits further only in the local environment.
       customRules: {
+        ...IP_RULES,
         ...(env.ENVIRONMENT === "local" ? {
-          "/email-otp/send-verification-otp": { window: 60, max: 100 },
-          "/sign-in/email-otp": { window: 10, max: 100 },
+          "/email-otp/send-verification-otp": { window: 60, max: 1000 },
+          "/sign-in/email-otp": { window: 60, max: 1000 },
         } : {}),
         // The teachers of a school share one IP address; the plugin's own
         // limit is 10 per 60 seconds.
@@ -232,6 +231,7 @@ export function authOptions(
           "/airaccount/register/*": { window: 60, max: 60 },
         } : {}),
       },
+      ...(env.DB ? { customStorage: { consume: consume.bind(null, env.DB) } } : {}),
     },
     hooks: {
       before: createAuthMiddleware(async (request) => {
@@ -241,6 +241,13 @@ export function authOptions(
         if (!email) throw new APIError("BAD_REQUEST", { code: "INVALID_EMAIL", message: "Invalid email" });
         if (request.body?.type !== "sign-in") {
           throw new APIError("BAD_REQUEST", { code: "UNSUPPORTED_OTP_TYPE", message: "Only sign-in codes are supported" });
+        }
+        if (env.DB && env.ENVIRONMENT !== "local") {
+          const wait = await codeSendBlocked(env.DB, email, request.headers?.get("cf-connecting-ip") ?? null);
+          if (wait !== null) {
+            throw new APIError("TOO_MANY_REQUESTS", { code: "TOO_MANY_CODES", message: "Too many sign-in codes. Please try again later." },
+              { "X-Retry-After": String(wait) });
+          }
         }
         return { context: { body: { ...request.body, email } } };
       }),
