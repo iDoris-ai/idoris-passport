@@ -18,7 +18,9 @@
   "vars": {
     "BETTER_AUTH_URL": "https://passport.idoris.ai",
     "MAIL_FROM": "iDoris <no-reply@idoris.ai>",
-    "ENVIRONMENT": "production"
+    "ENVIRONMENT": "production",
+    // Fingerprint / Face ID sign-in. Needs https://aastar.io/.well-known/webauthn to list this origin.
+    "PASSKEY_SIGN_IN": "on"
   },
   // Second deployment of the same code: passport.aastar.io with AirAccount
   // passkey sign-in enabled (AIRACCOUNT=on). The D1 database_id is a
