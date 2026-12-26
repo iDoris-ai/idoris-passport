@@ -129,6 +129,8 @@ function writeDevVars(base, environment, extra = []) {
     `ENVIRONMENT=${environment}`,
     // Exercises the multi-value form: the production default plus a loopback http callback.
     `COMMUNITY_TOWN_REDIRECT_URIS=https://town.aastar.io/auth/callback,http://127.0.0.1:5173/auth/callback`,
+    // wrangler.jsonc turns this on for production; a phase tests it only when it asks.
+    ...(extra.some((line) => line.startsWith("PASSKEY_SIGN_IN=")) ? [] : ["PASSKEY_SIGN_IN=off"]),
     ...extra,
     "",
   ].join("\n"));
