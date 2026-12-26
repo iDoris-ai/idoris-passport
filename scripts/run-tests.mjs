@@ -6,6 +6,9 @@
 //          a class behind one IP address signs in, one mailbox is protected).
 // Phase 3: ENVIRONMENT=local + AIRACCOUNT=on, rpId localhost, against a
 //          loopback fake KMS -> test/airaccount.test.ts and test/communities.test.ts.
+// Phase 4: PASSKEY_SIGN_IN=on -> test/passkey-unit.test.ts (in process, with the
+//          production configuration), then ENVIRONMENT=local, rpId localhost
+//          -> test/passkey.test.ts. The fake KMS must receive no request.
 import { createServer } from "node:http";
 import { writeFileSync, rmSync } from "node:fs";
 import { spawn } from "node:child_process";
@@ -22,11 +25,13 @@ rmSync(stateDir, { recursive: true, force: true });
 const PORT = Number(process.env.TEST_PORT ?? 8787);
 const PORT_PROD = Number(process.env.TEST_PORT_PROD ?? 8788);
 const PORT_AIR = Number(process.env.TEST_PORT_AIR ?? 8789);
+const PORT_PASSKEY = Number(process.env.TEST_PORT_PASSKEY ?? 8790);
 const BASE = `http://127.0.0.1:${PORT}`;
 const BASE_PROD = `http://127.0.0.1:${PORT_PROD}`;
 // WebAuthn rpId cannot be an IP, so the AirAccount phase must use the
 // hostname localhost end to end (BETTER_AUTH_URL included).
 const BASE_AIR = `http://localhost:${PORT_AIR}`;
+const BASE_PASSKEY = `http://localhost:${PORT_PASSKEY}`;
 
 // --- loopback mail capture (stands in for api.resend.com) -------------------
 const mails = [];
@@ -62,7 +67,9 @@ const MAIL_URL = `http://127.0.0.1:${MAIL_PORT}`;
 // /CompleteRegistration checks the ChallengeId and returns
 // { KeyId, CredentialId, Status: "pending" }.
 const kmsChallenges = new Map();
+let kmsRequests = 0;
 const kmsServer = createServer((req, res) => {
+  kmsRequests += 1;
   const json = (status, obj) => {
     res.writeHead(status, { "Content-Type": "application/json" });
     res.end(JSON.stringify(obj));
@@ -224,6 +231,33 @@ try {
     exitCode = await runTests("test/airaccount.test.ts", BASE_AIR);
     if (exitCode === 0) exitCode = await runTests("test/communities.test.ts", BASE_AIR);
     wrangler.kill("SIGTERM");
+  }
+
+  // --- phase 4: PASSKEY_SIGN_IN=on, sign-in only, never the KMS --------------
+  if (exitCode === 0) {
+    console.log("[run-tests] phase 4 (PASSKEY_SIGN_IN=on): running in-process tests...");
+    exitCode = await runTests("test/passkey-unit.test.ts", BASE_PASSKEY);
+  }
+  if (exitCode === 0) {
+    console.log("[run-tests] phase 4: resetting state and applying migrations...");
+    rmSync(stateDir, { recursive: true, force: true });
+    writeDevVars(BASE_PASSKEY, "local", [
+      "PASSKEY_SIGN_IN=on",
+      "AIRACCOUNT_RP_ID=localhost",
+      `AIRACCOUNT_KMS_URL=${KMS_URL}`,
+    ]);
+    await run("pnpm", ["wrangler", "d1", "migrations", "apply", "idoris-passport", "--local"], { env: wranglerEnv });
+
+    console.log(`[run-tests] phase 4: starting wrangler dev on ${BASE_PASSKEY}...`);
+    wrangler = await startWrangler(PORT_PASSKEY, "localhost");
+    console.log("[run-tests] phase 4: server ready, running passkey tests...");
+    const before = kmsRequests;
+    exitCode = await runTests("test/passkey.test.ts", BASE_PASSKEY);
+    wrangler.kill("SIGTERM");
+    if (kmsRequests !== before) {
+      console.error(`[run-tests] phase 4: the KMS received ${kmsRequests - before} requests, expected 0`);
+      exitCode = 1;
+    }
   }
 } catch (error) {
   console.error(error);

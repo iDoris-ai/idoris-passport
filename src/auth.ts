@@ -3,9 +3,10 @@ import { socialProviders as builtinSocialProviders } from "better-auth/social-pr
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { emailOTP, jwt } from "better-auth/plugins";
 import { oauthProvider } from "@better-auth/oauth-provider";
-import { airAccount, airAccountWalletClaims, WALLET_SCOPE } from "@aastar/better-auth-airaccount";
-import { signInCodeEmail } from "./email/messages.ts";
+import { airAccount, airAccountWalletClaims, WALLET_SCOPE, type AirAccountOptions } from "@aastar/better-auth-airaccount";
+import { passkeyChangedEmail, signInCodeEmail } from "./email/messages.ts";
 import { sendResendEmail } from "./email/resend.ts";
+import { passkeyPrompt, shouldOfferPasskey } from "./passkey.ts";
 import { codeSendBlocked, consume, IP_RULES } from "./rate-limit.ts";
 import { createCommunityClientDiscovery, createFirstPartyClientDiscovery, isLoopbackHttpRedirect, resolveFirstPartyClients } from "./trusted-clients.ts";
 
@@ -36,6 +37,8 @@ export interface Env {
   GITHUB_CLIENT_SECRET?: string;
   /** AirAccount passkey sign-in is enabled only when this is exactly "on". */
   AIRACCOUNT?: string;
+  /** Passkey sign-in without wallets is enabled only when this is exactly "on"; excludes AIRACCOUNT=on. */
+  PASSKEY_SIGN_IN?: string;
   /** WebAuthn rpId for AirAccount; defaults to aastar.io (localhost for local tests only). */
   AIRACCOUNT_RP_ID?: string;
   /** KMS base URL; defaults to https://kms.aastar.io. */
@@ -49,6 +52,11 @@ export interface Env {
 /** AirAccount (passkey) sign-in is enabled only when AIRACCOUNT is exactly "on". */
 export function airAccountEnabled(env: Pick<Env, "AIRACCOUNT">): boolean {
   return env.AIRACCOUNT === "on";
+}
+
+/** Fingerprint / Face ID sign-in only (no wallet, KMS or community pages): PASSKEY_SIGN_IN is exactly "on". */
+export function passkeySignInEnabled(env: Pick<Env, "PASSKEY_SIGN_IN">): boolean {
+  return env.PASSKEY_SIGN_IN === "on";
 }
 
 /** The deployment's brand for pages and mail: BRAND_NAME, or iDoris when unset. */
@@ -78,12 +86,63 @@ function airAccountOptions(env: Partial<Env>, issuer: string) {
   };
 }
 
+/** The only site besides *.aastar.io that https://aastar.io/.well-known/webauthn lets use the rpId. */
+const PASSKEY_SIGN_IN_ISSUER = "https://passport.idoris.ai";
+
+function passkeyOptions(env: MailEnv & Partial<Env>, issuer: string): AirAccountOptions {
+  const rpId = env.AIRACCOUNT_RP_ID ?? "aastar.io";
+  if (env.ENVIRONMENT !== "local") {
+    if (rpId !== "aastar.io") throw new Error("AIRACCOUNT_RP_ID must be aastar.io outside local development");
+    if (issuer !== PASSKEY_SIGN_IN_ISSUER) throw new Error(`BETTER_AUTH_URL must be ${PASSKEY_SIGN_IN_ISSUER} when PASSKEY_SIGN_IN is on`);
+  }
+  const { origin, hostname } = new URL(issuer);
+  const onRpId = hostname === rpId || hostname.endsWith(`.${rpId}`);
+  // The plugin logs a failed notice without its message and keeps the change.
+  const notify = (change: "added" | "removed") => async ({ user }: { user: { email: string } }, ctx: { request?: Request }) => {
+    if (!env.RESEND_API_KEY) throw new Error("RESEND_API_KEY is not configured; cannot send the passkey notice");
+    const { subject, ...body } = passkeyChangedEmail(
+      env.MAIL_FROM, brandName(env), mailLanguage(ctx.request?.headers), change, `${issuer}/passkeys`,
+    );
+    const result = await sendResendEmail({
+      apiKey: env.RESEND_API_KEY,
+      from: env.MAIL_FROM,
+      to: user.email,
+      subject,
+      ...body,
+      tag: `idoris_passkey_${change}`,
+      endpoint: env.RESEND_API_URL,
+    });
+    if (!result.ok) throw new Error(`Failed to send the passkey notice: ${result.error}`);
+  };
+  return {
+    loginOnly: true,
+    rpId,
+    origins: [origin],
+    relatedOrigins: onRpId ? [] : [origin],
+    registrationFreshAgeSeconds: 10 * 60,
+    onPasskeyAdded: notify("added"),
+    onPasskeyRemoved: notify("removed"),
+  };
+}
+
+/**
+ * A valid x-idoris-language (zh/th/en) wins; any other value falls back to
+ * Accept-Language, matched the same way as the pages.
+ */
+function mailLanguage(headers?: Headers): "zh" | "en" | "th" {
+  const header = headers?.get("x-idoris-language");
+  const accept = (headers?.get("accept-language") ?? "").toLowerCase();
+  return header === "zh" || header === "th" || header === "en" ? header
+    : accept.startsWith("th") ? "th" : accept.startsWith("zh") ? "zh" : "en";
+}
+
 export function normalizeEmail(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const email = value.trim().toLowerCase();
   return email.length <= 254 && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ? email : null;
 }
 
+type MailEnv = Pick<Env, "MAIL_FROM" | "RESEND_API_KEY" | "RESEND_API_URL">;
 type SocialEnv = Partial<Pick<Env, "GOOGLE_CLIENT_ID" | "GOOGLE_CLIENT_SECRET" | "GITHUB_CLIENT_ID" | "GITHUB_CLIENT_SECRET">>;
 
 /** A provider the sign-in page can offer. `name` comes from Better Auth. */
@@ -124,14 +183,18 @@ export function enabledSocialProviders(env: SocialEnv): EnabledSocialProvider[] 
  * plan compiles as a fresh SQLite/D1 schema.
  */
 export function authOptions(
-  env: Pick<Env, "BETTER_AUTH_URL" | "BETTER_AUTH_SECRET" | "MAIL_FROM" | "RESEND_API_KEY" | "RESEND_API_URL"> & Partial<Env>,
+  env: Pick<Env, "BETTER_AUTH_URL" | "BETTER_AUTH_SECRET"> & MailEnv & Partial<Env>,
   // Lets the wallet-claims helper reach the auth instance that owns the
   // request's adapter. Only createAuth supplies it (the migration generator
   // and unit tests never issue tokens, so they pass nothing).
   getAuth?: Parameters<typeof airAccountWalletClaims>[0],
+  // The request this instance serves; only the passkey setup page needs it.
+  request?: Request,
 ): BetterAuthOptions {
   const issuer = env.BETTER_AUTH_URL.replace(/\/+$/, "");
   const airaccount = airAccountEnabled(env);
+  const passkey = passkeySignInEnabled(env);
+  if (airaccount && passkey) throw new Error("AIRACCOUNT and PASSKEY_SIGN_IN cannot both be on");
   // With the switch off the plugin is not registered and "wallet" stays an
   // unknown scope, so authorize keeps rejecting it with invalid_scope.
   // "email" is the OIDC email scope. "profile" is intentionally not offered.
@@ -140,6 +203,8 @@ export function authOptions(
     : ["openid", "offline_access", "email"];
   const walletClaims = airaccount && getAuth ? airAccountWalletClaims(getAuth) : undefined;
   return {
+    // Named in the system passkey dialog; Better Auth otherwise only uses it for 2FA.
+    ...(passkey ? { appName: "iDoris Passport" } : {}),
     secret: env.BETTER_AUTH_SECRET,
     baseURL: issuer,
     basePath: AUTH_PATH,
@@ -158,6 +223,12 @@ export function authOptions(
         ...(env.ENVIRONMENT === "local" ? {
           "/email-otp/send-verification-otp": { window: 60, max: 1000 },
           "/sign-in/email-otp": { window: 60, max: 1000 },
+        } : {}),
+        // The teachers of a school share one IP address; the plugin's own
+        // limit is 10 per 60 seconds.
+        ...(passkey ? {
+          "/airaccount/sign-in/*": { window: 60, max: 60 },
+          "/airaccount/register/*": { window: 60, max: 60 },
         } : {}),
       },
       ...(env.DB ? { customStorage: { consume: consume.bind(null, env.DB) } } : {}),
@@ -188,9 +259,18 @@ export function authOptions(
         jwt: { issuer },
       }),
       ...(airaccount ? [airAccount(airAccountOptions(env, issuer))] : []),
+      ...(passkey ? [airAccount(passkeyOptions(env, issuer)), passkeyPrompt(issuer.startsWith("https:"))] : []),
       oauthProvider({
         loginPage: `${issuer}/sign-in`,
         consentPage: `${issuer}/consent`,
+        // Right after a sign-in, offer to set up a passkey before going on to the app.
+        ...(passkey ? {
+          postLogin: {
+            page: `${issuer}/passkey-setup`,
+            consentReferenceId: () => undefined,
+            shouldRedirect: (info) => shouldOfferPasskey(info, request ? new URL(request.url).pathname : ""),
+          },
+        } : {}),
         allowDynamicClientRegistration: false,
         // A rotated refresh token stays usable for an hour, returning the same
         // response it got the first time. Without this grace (default 0) a client
@@ -255,14 +335,8 @@ export function authOptions(
           // arrived. (This runs inline: no backgroundTasks handler is set, so
           // a throw here propagates to a 500 on the send endpoint.)
           if (!env.RESEND_API_KEY) throw new Error("RESEND_API_KEY is not configured; cannot send the sign-in code");
-          const headers = request?.headers;
           const brand = brandName(env);
-          // A valid x-idoris-language (zh/th/en) wins; any other value falls
-          // back to Accept-Language, matched the same way as the pages.
-          const header = headers?.get("x-idoris-language");
-          const accept = (headers?.get("accept-language") ?? "").toLowerCase();
-          const language = header === "zh" || header === "th" || header === "en" ? header
-            : accept.startsWith("th") ? "th" : accept.startsWith("zh") ? "zh" : "en";
+          const language = mailLanguage(request?.headers);
           const result = await sendResendEmail({
             apiKey: env.RESEND_API_KEY,
             from: env.MAIL_FROM,
@@ -288,7 +362,7 @@ export function authOptions(
   };
 }
 
-export function createAuth(env: Env) {
+export function createAuth(env: Env, request?: Request) {
   // Startup guards: a missing/blank secret or one shorter than 32 characters
   // must fail loudly (Better Auth only warns about short secrets), and an
   // invalid PILOTHOUSE_REDIRECT_URI throws inside authOptions below.
@@ -299,7 +373,7 @@ export function createAuth(env: Env) {
   // closure, so each request's claims use that request's own instance (and
   // adapter) instead of a shared module-level one.
   let auth: ReturnType<typeof betterAuth>;
-  const options = authOptions(env, () => auth);
+  const options = authOptions(env, () => auth, request);
   auth = betterAuth({
     ...options,
     database: env.DB,

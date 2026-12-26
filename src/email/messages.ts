@@ -29,6 +29,53 @@ export function signInCodeEmail(from: string, brand: string, language: "zh" | "e
   });
 }
 
+/** Tells the account's owner that a passkey was added or removed. */
+export function passkeyChangedEmail(
+  from: string, brand: string, language: "zh" | "en" | "th", change: "added" | "removed", manageUrl: string,
+): Mail & { subject: string } {
+  const added = change === "added";
+  const c = {
+    zh: {
+      eyebrow: "登录安全",
+      title: added ? `你的 ${brand} 账号新增了指纹 / Face ID 登录` : `你的 ${brand} 账号删除了一个指纹 / Face ID 登录`,
+      body: added
+        ? "以后可以用刚才那台设备的指纹或 Face ID 登录。如果是你本人操作，不用理会这封邮件。\n如果不是你，请马上打开「登录方式」页面，把它删除。"
+        : "它不能再用来登录，你仍然可以用邮箱验证码登录。\n已经打开的应用可能还保持登录，需要时请在应用里退出。\n如果不是你本人操作，请打开「登录方式」页面检查。",
+      button: "查看登录方式",
+    },
+    en: {
+      eyebrow: "SIGN-IN SECURITY",
+      title: added ? `Fingerprint / Face ID sign-in was added to your ${brand} account`
+        : `A fingerprint / Face ID sign-in was removed from your ${brand} account`,
+      body: added
+        ? "You can now sign in with the fingerprint or Face ID of the device you just used. If this was you, there is nothing to do.\nIf it was not you, open your sign-in methods now and delete it."
+        : "It can no longer be used to sign in. You can still sign in with an email code.\nApps that are already open may stay signed in. Sign out in the app if you need to.\nIf this was not you, please check your sign-in methods.",
+      button: "View sign-in methods",
+    },
+    th: {
+      eyebrow: "ความปลอดภัยในการเข้าสู่ระบบ",
+      title: added ? `เพิ่มการเข้าสู่ระบบด้วยลายนิ้วมือ / Face ID ในบัญชี ${brand} ของคุณแล้ว`
+        : `ลบการเข้าสู่ระบบด้วยลายนิ้วมือ / Face ID ออกจากบัญชี ${brand} ของคุณแล้ว`,
+      body: added
+        ? "ตั้งแต่นี้ไป คุณสามารถเข้าสู่ระบบด้วยลายนิ้วมือหรือ Face ID บนอุปกรณ์ที่เพิ่งใช้งานได้ หากคุณเป็นผู้ดำเนินการเอง ไม่ต้องทำอะไรเพิ่มเติม\nหากไม่ใช่คุณ โปรดเปิดหน้าวิธีเข้าสู่ระบบและลบรายการนี้ทันที"
+        : "รายการนี้ใช้เข้าสู่ระบบไม่ได้อีกต่อไป คุณยังเข้าสู่ระบบด้วยรหัสทางอีเมลได้ตามปกติ\nแอปที่เปิดอยู่แล้วอาจยังเข้าสู่ระบบอยู่ หากจำเป็นโปรดออกจากระบบในแอปนั้น\nหากคุณไม่ได้เป็นผู้ดำเนินการ โปรดตรวจสอบที่หน้าวิธีเข้าสู่ระบบ",
+      button: "ดูวิธีเข้าสู่ระบบ",
+    },
+  }[language];
+  return {
+    subject: c.title,
+    ...brandedEmail({
+      language,
+      brand,
+      from,
+      eyebrow: c.eyebrow,
+      title: c.title,
+      blocks: [{ kind: "text", text: c.body }, { kind: "button", label: c.button, href: manageUrl }],
+      text: `${c.title}\n\n${c.body}\n\n${c.button}\n${manageUrl}`,
+    }),
+  };
+}
+
 /** To the applicant, in the language of the request. */
 export function communityReceivedEmail(brand: string, from: string, zh: boolean, communityName: string, origin: string): Mail {
   const link = origin + "/apply";
