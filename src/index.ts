@@ -4,6 +4,7 @@ import { communities } from "./communities.ts";
 import { listedSites, verifiedClient } from "./community-applications.ts";
 import { homePage } from "./home.ts";
 import { airAccountPage, consentPage, languageOf, signInPage } from "./pages.ts";
+import { restartUrl } from "./trusted-clients.ts";
 
 export default {
   async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
@@ -16,7 +17,7 @@ export default {
     // off (or unset) they 404 exactly as before.
     const airaccount = airAccountEnabled(env);
     const brand = brandName(env);
-    if (url.pathname === "/sign-in") return signInPage(request, airaccount, brand, enabledSocialProviders(env));
+    if (url.pathname === "/sign-in") return signInPage(request, airaccount, brand, enabledSocialProviders(env), restartUrl(env, url.searchParams));
     if (request.method === "GET" && url.pathname === DORIS_MASCOT_PATH) {
       const doris = brandLogo("iDoris");
       if (!doris) return new Response("Not found", { status: 404 });
@@ -28,7 +29,7 @@ export default {
       return logoResponse(brand) ?? new Response("Not found", { status: 404 });
     }
     if (url.pathname === "/airaccount" && airaccount) return airAccountPage(request, brand);
-    if (url.pathname === "/consent") return consentPage(request, brand, airaccount);
+    if (url.pathname === "/consent") return consentPage(request, brand, airaccount, restartUrl(env, url.searchParams));
     if (airaccount) {
       if (request.method === "GET" && url.pathname === "/") {
         const [sites, verified] = await Promise.all([

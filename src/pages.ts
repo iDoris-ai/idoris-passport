@@ -16,6 +16,8 @@ export const copy = {
     resend: "重新发送",
     signedIn: "已登录",
     failed: "操作失败，请重试",
+    expired: "这个页面已过期，请回到应用重新开始登录。",
+    restart: "重新登录",
     rateLimited: "请求过于频繁，请稍后再试",
     badRedirect: "登录完成后的跳转地址无效",
     continueWith: "用 {name} 登录",
@@ -43,6 +45,8 @@ export const copy = {
     resend: "Resend",
     signedIn: "Signed in",
     failed: "Something went wrong, please try again",
+    expired: "This page has expired. Go back to the app and start signing in again.",
+    restart: "Start again",
     rateLimited: "Too many requests, please wait a moment",
     badRedirect: "The post-login redirect is not allowed",
     continueWith: "Continue with {name}",
@@ -70,6 +74,8 @@ export const copy = {
     resend: "ส่งรหัสอีกครั้ง",
     signedIn: "เข้าสู่ระบบแล้ว",
     failed: "เกิดข้อผิดพลาด โปรดลองอีกครั้ง",
+    expired: "หน้านี้หมดอายุแล้ว กรุณากลับไปที่แอปแล้วเริ่มเข้าสู่ระบบใหม่",
+    restart: "เริ่มใหม่",
     rateLimited: "ส่งคำขอบ่อยเกินไป โปรดรอสักครู่",
     badRedirect: "ลิงก์ปลายทางหลังเข้าสู่ระบบไม่ถูกต้อง",
     continueWith: "เข้าสู่ระบบด้วย {name}",
@@ -191,8 +197,12 @@ function copyFor(language: Language, brand: string) {
 }
 
 export function page(language: Language, title: string, oauthQuery: string, content: string, script: string, managePasskeys: boolean, brand: string,
-  options: { wide?: boolean; logo?: boolean; mascot?: boolean; product?: string; width?: number; style?: string } = {}): Response {
+  options: { wide?: boolean; logo?: boolean; mascot?: boolean; product?: string; width?: number; style?: string; restartUrl?: string | null } = {}): Response {
   const nonce = crypto.randomUUID();
+  // The provider refuses the signed query after `exp`. Send the time left, not
+  // the time of day: the device's clock may be wrong.
+  const exp = Number(new URLSearchParams(oauthQuery).get("exp"));
+  const expiresIn = exp ? exp * 1000 - Date.now() : null;
   const t = managePasskeys ? { ...copyFor(language, brand), ...airAccountCopy[language] } : copyFor(language, brand);
   const shown = options.product ?? brand;
   if (options.product) t.signIn = title;
@@ -256,7 +266,12 @@ ${brand === "AAStar" ? `  /* AAStar palette, matching the home page (colors from
   ${options.logo && brand === "AAStar" ? `<a href="/"><img class="logo" src="${BRAND_LOGO_PATH}" width="48" height="48" alt="AAStar"></a>` : ""}
   <p class="brand">${escapeHtml(shown)}</p>
   <h1>${escapeHtml(title)}</h1>
-  ${content}
+  <div id="content">${content}
+  </div>
+  <div id="expired" hidden>
+    <p role="alert">${escapeHtml(t.expired)}</p>
+    ${options.restartUrl ? `<a class="primary" href="${escapeHtml(options.restartUrl)}">${escapeHtml(t.restart)}</a>` : ""}
+  </div>
   <p id="status" role="status"></p>
 </main>
 <script nonce="${nonce}">
@@ -270,6 +285,27 @@ function showStatus(message, kind = "success") {
   status.dataset.kind = kind;
   status.textContent = message;
 }
+function showExpired() {
+  document.querySelector("h1").textContent = ${JSON.stringify(title)};
+  document.querySelector("#content").hidden = true;
+  document.querySelector("#expired").hidden = false;
+  showStatus("");
+}
+const expiresIn = ${JSON.stringify(expiresIn)};
+const openedAt = Date.now();
+/** Whether the signed request ends within \`margin\` milliseconds. */
+function expiresWithin(margin) {
+  return expiresIn !== null && Date.now() - openedAt + margin >= expiresIn;
+}
+function checkExpired() {
+  if (expiresWithin(0)) showExpired();
+}
+if (expiresIn !== null) {
+  checkExpired();
+  setInterval(checkExpired, 1000);
+  // Timers stop while a device sleeps or a tab is in the background.
+  document.addEventListener("visibilitychange", checkExpired);
+}
 async function api(path, body) {
   const options = { headers: { Accept: "application/json", "X-Idoris-Language": ${JSON.stringify(language)} } };
   if (body !== undefined) {
@@ -280,6 +316,10 @@ async function api(path, body) {
   const response = await fetch(${JSON.stringify("/api/auth")} + path, options);
   if (!response.ok) {
     const payload = await response.json().catch(() => ({}));
+    if (payload?.error === "invalid_signature") {
+      showExpired();
+      throw new FeedbackError("");
+    }
     ${managePasskeys ? "const error =" : "throw"} new FeedbackError(response.status === 429 ? t.rateLimited : (t.failed + (payload?.code ? " (" + payload.code + ")" : "")));${managePasskeys ? `
     error.status = response.status;
     throw error;` : ""}
@@ -355,6 +395,7 @@ export function signInPage(
   airAccount: boolean,
   brand: string,
   providers: readonly { id: string; name: string }[] = [],
+  restartUrl: string | null = null,
 ): Response {
   const language = languageOf(request);
   const t = copyFor(language, brand);
@@ -412,6 +453,8 @@ function showCodeStep(show) {
   document.querySelector("h1").textContent = show ? t.codeTitle : t.signIn;
 }
 async function sendCode(target) {
+  // Do not send a code there is no time left to read and type.
+  if (expiresWithin(60_000)) return showExpired();
   const attempt = ++sendAttempt;
   await api("/email-otp/send-verification-otp", { email: target, type: "sign-in" });
   if (attempt !== sendAttempt) return;
@@ -508,10 +551,10 @@ document.querySelector("#airaccount-login").addEventListener("click", async (eve
   }
 });
 ` : ``}
-`, false, brand, { logo: airAccount, mascot: brand === "iDoris" && brandLogo(brand) !== null, product });
+`, false, brand, { logo: airAccount, mascot: brand === "iDoris" && brandLogo(brand) !== null, product, restartUrl });
 }
 
-export function consentPage(request: Request, brand: string, airAccount = false): Response {
+export function consentPage(request: Request, brand: string, airAccount = false, restartUrl: string | null = null): Response {
   const language = languageOf(request);
   const t = copyFor(language, brand);
   const query = new URL(request.url).search.replace(/^\?/, "");
@@ -551,7 +594,7 @@ document.querySelector("#consent").addEventListener("submit", async (event) => {
     event.submitter.disabled = false;
   }
 });
-`, false, brand, { logo: airAccount });
+`, false, brand, { logo: airAccount, restartUrl });
 }
 
 /**

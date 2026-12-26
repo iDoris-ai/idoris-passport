@@ -5,6 +5,7 @@ import { memoryAdapter } from "better-auth/adapters/memory";
 import { enabledSocialProviders, socialProviders } from "../src/auth.ts";
 import { adminPage, applyPage, notAdminPage } from "../src/community-pages.ts";
 import { airAccountCopy, consentPage, copy, languageOf, signInPage } from "../src/pages.ts";
+import { restartUrl } from "../src/trusted-clients.ts";
 
 function html(providers: readonly { id: string; name: string }[], search = "") {
   return signInPage(new Request(`https://passport.idoris.ai/sign-in${search}`), false, "iDoris", providers).text();
@@ -175,4 +176,29 @@ test("enabledSocialProviders follows Better Auth names and requires both credent
     GITHUB_CLIENT_ID: "hid",
     GITHUB_CLIENT_SECRET: "hsecret",
   }), [{ id: "google", name: "Google" }, { id: "github", name: "GitHub" }]);
+});
+
+test("an expired page says so and links to the registered app, never to an address from the query", async () => {
+  const now = Math.floor(Date.now() / 1000);
+  const eduai = `client_id=eduai-web&redirect_uri=${encodeURIComponent("https://edu.idoris.ai/auth/callback")}`;
+  const render = (render_: typeof signInPage | typeof consentPage, query: string) => {
+    const request = new Request(`https://passport.idoris.ai/x?${query}`);
+    const restart = restartUrl({}, new URL(request.url).searchParams);
+    return render_ === signInPage ? signInPage(request, false, "iDoris", [], restart).text() : consentPage(request, "iDoris", false, restart).text();
+  };
+  for (const kind of [signInPage, consentPage]) {
+    const page = await render(kind, `${eduai}&exp=${now + 600}&sig=x`);
+    assert.match(page, /<div id="expired" hidden>/);
+    assert.match(page, /href="https:\/\/edu\.idoris\.ai\/api\/auth\/passport\/start\?return=%2Fsaas%2Fteacher"/);
+    const left = Number(page.match(/const expiresIn = (-?\d+)/)?.[1]);
+    assert.ok(left > 590_000 && left <= 600_000, `time left: ${left}`);
+  }
+  assert.match(await render(signInPage, eduai), /const expiresIn = null/, "a page without a signed request never expires");
+
+  const of = (client: string, redirect: string) => restartUrl({}, new URLSearchParams({ client_id: client, redirect_uri: redirect }));
+  assert.equal(of("idoris-subsites-web", "https://e.idoris.ai/auth/callback"), "https://e.idoris.ai/");
+  assert.equal(of("idoris-subsites-web", "https://evil.example/auth/callback"), null);
+  assert.equal(of("eduai-web", "https://evil.example/auth/callback"), null);
+  assert.equal(of("unknown", "https://evil.example/auth/callback"), null);
+  assert.equal(of("pilothouse-macos", "dev.pilothouse.passport:/callback"), null, "a native app has no page to open");
 });
