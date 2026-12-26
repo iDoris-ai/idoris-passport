@@ -133,3 +133,16 @@ test("EDUAI only requests verified identity, isolates local redirects and allows
     assert.deepEqual(client.postLogoutRedirectUris, ["https://edu.idoris.ai/saas/"]);
   }
 });
+
+test("the internal sites share one client that only requests verified identity", async () => {
+  const discovery = createFirstPartyClientDiscovery(resolveFirstPartyClients());
+  const ctx = { context: { adapter: { create: async () => undefined } } };
+  const client = await discovery.resolve(ctx as never, "idoris-subsites-web", null);
+  assert.ok(client?.requirePKCE);
+  assert.equal(client.tokenEndpointAuthMethod, "none");
+  assert.equal(client.skipConsent, false);
+  assert.deepEqual(client.scopes, ["openid", "email"]);
+  assert.deepEqual(client.grantTypes, ["authorization_code"]);
+  assert.deepEqual(client.redirectUris, ["https://e.idoris.ai/auth/callback", "https://cloud.idoris.ai/auth/callback"]);
+  assert.equal(client.enableEndSession, undefined);
+});

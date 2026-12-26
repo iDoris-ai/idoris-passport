@@ -14,7 +14,7 @@
   },
   "packageManager": "pnpm@10.34.5",
   "dependencies": {
-    "@aastar/better-auth-airaccount": "0.1.0-alpha.1",
+    "@aastar/better-auth-airaccount": "0.1.0-alpha.2",
     "@better-auth/core": "1.7.29",
     "@better-auth/oauth-provider": "1.7.29",
     "better-auth": "1.7.29"

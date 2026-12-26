@@ -178,6 +178,8 @@ export interface FirstPartyClientSpec {
   postLogoutRedirectUris?: string[];
   /** Required for `/oauth2/end-session` to accept this client. */
   enableEndSession?: boolean;
+  /** Where the app starts a sign-in; defaults to the origin of its callback. */
+  signInUrl?: string;
   /** When true the row is only registered while AIRACCOUNT=on (AirAccount-gated clients). */
   requiresAirAccount?: boolean;
 }
@@ -215,9 +217,19 @@ export const FIRST_PARTY_CLIENTS: readonly FirstPartyClientSpec[] = [
     grantTypes: ["authorization_code"],
     postLogoutRedirectUris: ["https://edu.idoris.ai/saas/"],
     enableEndSession: true,
+    signInUrl: "https://edu.idoris.ai/api/auth/passport/start?return=%2Fsaas%2Fteacher",
     redirectUris: (env) => env.ENVIRONMENT === "local"
       ? ["https://edu.idoris.ai/auth/callback", "http://127.0.0.1:3088/auth/callback"]
       : ["https://edu.idoris.ai/auth/callback"],
+  },
+  {
+    // The gate in front of the staff-only sites; each site checks the email domain itself.
+    clientId: "idoris-subsites-web",
+    name: "iDoris internal sites",
+    kind: "web",
+    scopes: ["openid", "email"],
+    grantTypes: ["authorization_code"],
+    redirectUris: () => ["https://e.idoris.ai/auth/callback", "https://cloud.idoris.ai/auth/callback"],
   },
   {
     clientId: PILOTHOUSE_CLOUD_CONSOLE_CLIENT_ID,
@@ -254,6 +266,18 @@ export function resolveFirstPartyClients(env: FirstPartyEnv = {}): ResolvedFirst
   return FIRST_PARTY_CLIENTS
     .filter((spec) => !spec.requiresAirAccount || env.AIRACCOUNT === "on")
     .map((spec) => ({ spec, redirectUris: spec.redirectUris(env) }));
+}
+
+/**
+ * Where an expired sign-in or consent page sends the user to start again. Its
+ * query can no longer be trusted, so the address comes from the client table.
+ * Null when the client is unknown or a native app.
+ */
+export function restartUrl(env: FirstPartyEnv, query: URLSearchParams): string | null {
+  const client = resolveFirstPartyClients(env).find(({ spec }) => spec.clientId === query.get("client_id"));
+  const redirectUri = query.get("redirect_uri");
+  if (!client || client.spec.kind !== "web" || !redirectUri || !client.redirectUris.includes(redirectUri)) return null;
+  return client.spec.signInUrl ?? `${new URL(redirectUri).origin}/`;
 }
 
 function schemaClient({ spec, redirectUris }: ResolvedFirstPartyClient): AnySchemaClient {

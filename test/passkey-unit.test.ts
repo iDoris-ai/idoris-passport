@@ -183,7 +183,7 @@ test("an expired setup page cannot continue; the new passkey works on the next t
   minutes(11);
   const late = await teacher.continue(setup);
   assert.equal(late.status, 400);
-  assert.equal(late.json.error, "invalid_signature", "the pages turn this into flowExpired");
+  assert.equal(late.json.error, "invalid_signature", "the pages show the expired notice for this");
   const again = await teacher.authorize({ prompt: "login" });
   const result = await teacher.passkeySignIn(queryOf(again.url));
   await teacher.finish(result.json.url, again.verifier);
@@ -294,14 +294,14 @@ const pageOf = (path: string, language = "en") => new Request(BASE + path, { hea
 test("the sign-in page puts the passkey button first only while the switch is on", async () => {
   const off = await signInPage(pageOf("/sign-in?next=/passkeys"), false, "iDoris").text();
   assert.doesNotMatch(off, /passkey/i);
-  const on = await signInPage(pageOf("/sign-in?next=/passkeys"), false, "iDoris", [{ id: "google", name: "Google" }], true).text();
+  const on = await signInPage(pageOf("/sign-in?next=/passkeys"), false, "iDoris", [{ id: "google", name: "Google" }], null, true).text();
   assert.ok(on.indexOf('id="passkey-login"') < on.indexOf('id="request-code"'));
   assert.match(on, /const next = "\/passkeys"/);
   assert.match(on, /callbackURL: "\/passkeys"/);
   assert.match(on, /href="\/passkeys">Manage sign-in methods/);
   assert.doesNotMatch(on, /airaccount-login/);
   for (const next of ["/apply", "/airaccount", "//evil.example", "https://evil.example"]) {
-    assert.match(await signInPage(pageOf(`/sign-in?next=${next}`), false, "iDoris", [], true).text(), /const next = null/);
+    assert.match(await signInPage(pageOf(`/sign-in?next=${next}`), false, "iDoris", [], null, true).text(), /const next = null/);
   }
 });
 
@@ -313,11 +313,11 @@ test("only while on, redirects may go to the setup page, and nowhere else new", 
   };
   const setup = `${BASE}/passkey-setup?a=1`;
   for (const passkey of [true, false]) {
-    assert.equal(await target(signInPage(pageOf("/sign-in"), false, "iDoris", [], passkey), setup), passkey ? setup : null);
-    assert.equal(await target(consentPage(pageOf("/consent"), "iDoris", false, passkey), setup), passkey ? setup : null);
+    assert.equal(await target(signInPage(pageOf("/sign-in"), false, "iDoris", [], null, passkey), setup), passkey ? setup : null);
+    assert.equal(await target(consentPage(pageOf("/consent"), "iDoris", false, null, passkey), setup), passkey ? setup : null);
   }
   for (const url of ["https://evil.example/passkey-setup", `${BASE}/passkey-setup/x`, `${BASE}/passkeys`]) {
-    assert.equal(await target(signInPage(pageOf("/sign-in"), false, "iDoris", [], true), url), null, url);
+    assert.equal(await target(signInPage(pageOf("/sign-in"), false, "iDoris", [], null, true), url), null, url);
   }
 });
 

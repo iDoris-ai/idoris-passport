@@ -4,6 +4,7 @@ import { communities } from "./communities.ts";
 import { listedSites, verifiedClient } from "./community-applications.ts";
 import { homePage } from "./home.ts";
 import { airAccountPage, consentPage, languageOf, passkeySetupPage, passkeysPage, signInPage } from "./pages.ts";
+import { restartUrl } from "./trusted-clients.ts";
 
 export default {
   async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
@@ -18,7 +19,7 @@ export default {
     // Fingerprint / Face ID sign-in and its two pages; off, they 404 too.
     const passkey = passkeySignInEnabled(env);
     const brand = brandName(env);
-    if (url.pathname === "/sign-in") return signInPage(request, airaccount, brand, enabledSocialProviders(env), passkey);
+    if (url.pathname === "/sign-in") return signInPage(request, airaccount, brand, enabledSocialProviders(env), restartUrl(env, url.searchParams), passkey);
     if (request.method === "GET" && url.pathname === DORIS_MASCOT_PATH) {
       const doris = brandLogo("iDoris");
       if (!doris) return new Response("Not found", { status: 404 });
@@ -30,8 +31,8 @@ export default {
       return logoResponse(brand) ?? new Response("Not found", { status: 404 });
     }
     if (url.pathname === "/airaccount" && airaccount) return airAccountPage(request, brand);
-    if (url.pathname === "/consent") return consentPage(request, brand, airaccount, passkey);
-    if (url.pathname === "/passkey-setup" && passkey) return passkeySetupPage(request, brand);
+    if (url.pathname === "/consent") return consentPage(request, brand, airaccount, restartUrl(env, url.searchParams), passkey);
+    if (url.pathname === "/passkey-setup" && passkey) return passkeySetupPage(request, brand, restartUrl(env, url.searchParams));
     if (url.pathname === "/passkeys" && passkey) return passkeysPage(request, brand);
     if (airaccount) {
       if (request.method === "GET" && url.pathname === "/") {
