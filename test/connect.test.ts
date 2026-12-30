@@ -251,6 +251,15 @@ test("a ticket needs the same PKCE verifier, redirect_uri and connector, unchang
   assert.equal(calls.length, 0, "Google is not asked");
 });
 
+test("a verifier outside RFC 7636 is refused even when it matches the challenge", async (t) => {
+  const { token, calls } = fixture(t);
+  for (const code_verifier of ["abc", "a".repeat(42), "a".repeat(129), `${"a".repeat(42)}!`]) {
+    const code = await seal(SECRET, "ticket", { connector: "gmail", redirectUri: APP, challenge: sha256(code_verifier), verifier: "v", code: "c" }, 300);
+    await assertError(await token({ grant_type: "authorization_code", connector: "gmail", code, code_verifier, redirect_uri: APP }), 400, "invalid_grant");
+  }
+  assert.equal(calls.length, 0);
+});
+
 test("a replayed ticket is stopped by Google's one-time code", async (t) => {
   const { authorize, token, google } = fixture(t);
   const grant = await authorize();

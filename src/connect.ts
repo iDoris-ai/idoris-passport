@@ -237,8 +237,10 @@ async function token(request: Request, config: Config): Promise<Response> {
   if (!Object.hasOwn(CONNECTORS, connector)) return tokenError(400, "invalid_target");
   if (grantType === "refresh_token") return exchange(config, { grant_type: grantType, refresh_token: params.get("refresh_token")! });
   const ticket = await unseal<Ticket>(config.secret, "ticket", params.get("code")!);
+  const verifier = params.get("code_verifier")!;
   if (!ticket || ticket.connector !== connector || ticket.redirectUri !== params.get("redirect_uri")
-      || ticket.challenge !== await sha256(params.get("code_verifier")!)) {
+      // RFC 7636: a short verifier is not accepted even when it matches.
+      || !/^[A-Za-z0-9._~-]{43,128}$/.test(verifier) || ticket.challenge !== await sha256(verifier)) {
     return tokenError(400, "invalid_grant");
   }
   return exchange(config, { grant_type: "authorization_code", code: ticket.code, code_verifier: ticket.verifier, redirect_uri: config.callback });

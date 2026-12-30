@@ -30,12 +30,13 @@ function config({ aastarId = AASTAR, aastar = {}, topVars = {} } = {}) {
   };
 }
 
-function run(cfg, args = [], env = {}) {
+function run(cfg, args = [], env = {}, devVars) {
   const dir = mkdtempSync(join(tmpdir(), "check-deploy-"));
   try {
     mkdirSync(join(dir, "scripts"));
     copyFileSync(script, join(dir, "scripts", "check-deploy.mjs"));
     writeFileSync(join(dir, "wrangler.jsonc"), JSON.stringify(cfg));
+    if (devVars !== undefined) writeFileSync(join(dir, ".dev.vars"), devVars);
     const childEnv = { ...process.env, ...env };
     if (!("CLOUDFLARE_ENV" in env)) delete childEnv.CLOUDFLARE_ENV;
     for (const name of ["BETTER_AUTH_SECRET", "GOOGLE_CLIENT_ID", "CONNECT_GOOGLE_CLIENT_ID", "CONNECT_GOOGLE_CLIENT_SECRET"]) {
@@ -138,4 +139,11 @@ test("the connector client: secret not in vars, both or neither, another Google 
     assert.match(r.out, message);
     assert.doesNotMatch(r.out, /s3cret/);
   }
+});
+
+test("quoted .dev.vars values are read without the quotes", () => {
+  const devVars = `CONNECT_GOOGLE_CLIENT_ID="222-connect"\nCONNECT_GOOGLE_CLIENT_SECRET='s'\n`;
+  const r = run(config({ topVars: { GOOGLE_CLIENT_ID: "222-login" } }), ["--env", ""], {}, devVars);
+  assert.equal(r.code, 1);
+  assert.match(r.out, /another Google project/);
 });

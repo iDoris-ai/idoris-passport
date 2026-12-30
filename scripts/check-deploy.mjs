@@ -69,7 +69,9 @@ if (target?.vars?.BETTER_AUTH_SECRET !== undefined) {
 }
 const devVarsPath = join(root, ".dev.vars");
 const devVars = existsSync(devVarsPath) ? readFileSync(devVarsPath, "utf8").split("\n").map((l) => l.trim()) : [];
-const local = (name) => process.env[name] ?? devVars.find((l) => l.startsWith(`${name}=`))?.slice(name.length + 1) ?? "";
+// .dev.vars values may be quoted, as in any dotenv file.
+const local = (name) => process.env[name]
+  ?? devVars.find((l) => l.startsWith(`${name}=`))?.slice(name.length + 1).replace(/^(["'])(.*)\1$/, "$2") ?? "";
 const localSecret = local("BETTER_AUTH_SECRET");
 if (localSecret && localSecret.trim().length < 32) {
   console.error("deploy: BETTER_AUTH_SECRET is shorter than 32 characters; generate one with e.g. `openssl rand -hex 32`.");
