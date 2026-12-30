@@ -274,4 +274,4 @@ NextStop (`nextstop-web`) 使用授权码、PKCE 和 `openid email`。回调为 
 
 EDUAI (`eduai-web`) 使用授权码、PKCE 和 `openid email`，不登记 `offline_access`（不签发 refresh_token，12 小时会话由 EDUAI 自己维护）。回调为 https://edu.idoris.ai/auth/callback；本地环境（`ENVIRONMENT=local`）另允许 http://127.0.0.1:3088/auth/callback。支持 RP-Initiated Logout（`enableEndSession: true`），登出跳回 https://edu.idoris.ai/saas/ 。
 
-iDoris 内部子站 (`idoris-subsites-web`) 使用授权码、PKCE 和 `openid email`，三个站共用一个客户端。回调为 https://e.idoris.ai/auth/callback 、https://cloud.idoris.ai/auth/callback 和 https://doris.idoris.ai/auth/callback 。Passport 不限制谁能登录，由子站自己按 `email_verified` 和邮箱域名放行。
+iDoris 内部子站 (`idoris-subsites-web`) 使用授权码、PKCE 和 `openid email`，三个站共用一个客户端。回调为 https://e.idoris.ai/auth/callback 、https://cloud.idoris.ai/auth/callback 和 https://agent24.idoris.ai/auth/callback 。Passport 不限制谁能登录，由子站自己按 `email_verified` 和邮箱域名放行。

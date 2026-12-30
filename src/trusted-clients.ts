@@ -232,7 +232,7 @@ export const FIRST_PARTY_CLIENTS: readonly FirstPartyClientSpec[] = [
     redirectUris: () => [
       "https://e.idoris.ai/auth/callback",
       "https://cloud.idoris.ai/auth/callback",
-      "https://doris.idoris.ai/auth/callback",
+      "https://agent24.idoris.ai/auth/callback",
     ],
   },
   {
