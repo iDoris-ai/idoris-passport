@@ -40,7 +40,7 @@ function databaseId(block, name) {
 }
 
 for (const [name, block] of [["", config], ...Object.entries(config.env ?? {})]) {
-  for (const secret of ["AIRACCOUNT_KMS_API_KEY", "ADMIN_EMAILS"]) {
+  for (const secret of ["AIRACCOUNT_KMS_API_KEY", "ADMIN_EMAILS", "CONNECT_GOOGLE_CLIENT_SECRET"]) {
     if (Object.hasOwn(block.vars ?? {}, secret)) {
       fail(`${secret} must be a Wrangler secret. Remove it from ${name ? `env.${name}` : "wrangler.jsonc"} vars.`);
     }
@@ -68,15 +68,27 @@ if (target?.vars?.BETTER_AUTH_SECRET !== undefined) {
   process.exit(1);
 }
 const devVarsPath = join(root, ".dev.vars");
-const localSecret = process.env.BETTER_AUTH_SECRET
-  ?? (existsSync(devVarsPath)
-    ? (readFileSync(devVarsPath, "utf8").split("\n")
-      .map((l) => l.trim())
-      .find((l) => l.startsWith("BETTER_AUTH_SECRET="))?.slice("BETTER_AUTH_SECRET=".length) ?? "")
-    : "");
+const devVars = existsSync(devVarsPath) ? readFileSync(devVarsPath, "utf8").split("\n").map((l) => l.trim()) : [];
+// .dev.vars values may be quoted, as in any dotenv file.
+const local = (name) => process.env[name]
+  ?? devVars.find((l) => l.startsWith(`${name}=`))?.slice(name.length + 1).replace(/^(["'])(.*)\1$/, "$2") ?? "";
+const localSecret = local("BETTER_AUTH_SECRET");
 if (localSecret && localSecret.trim().length < 32) {
   console.error("deploy: BETTER_AUTH_SECRET is shorter than 32 characters; generate one with e.g. `openssl rand -hex 32`.");
   process.exit(1);
+}
+
+// The connector relay. Worker secrets cannot be read here, so this checks what
+// vars, the shell and .dev.vars show; the Worker itself answers 503 otherwise.
+const connectId = target.vars?.CONNECT_GOOGLE_CLIENT_ID ?? local("CONNECT_GOOGLE_CLIENT_ID");
+const connectSecret = local("CONNECT_GOOGLE_CLIENT_SECRET");
+if ((connectSecret && !connectId) || (local("CONNECT_GOOGLE_CLIENT_ID") && !connectSecret)) {
+  fail("set both CONNECT_GOOGLE_CLIENT_ID and CONNECT_GOOGLE_CLIENT_SECRET, or neither.");
+}
+const loginId = target.vars?.GOOGLE_CLIENT_ID ?? local("GOOGLE_CLIENT_ID");
+const project = (clientId) => clientId.trim().split("-", 1)[0];
+if (connectId && loginId && project(connectId) === project(loginId)) {
+  fail("CONNECT_GOOGLE_CLIENT_ID must belong to another Google project than GOOGLE_CLIENT_ID.");
 }
 
 console.log(`deploy: preflight passed for ${label}.`);

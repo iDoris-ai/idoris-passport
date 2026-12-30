@@ -35,6 +35,10 @@ export interface Env {
   GOOGLE_CLIENT_SECRET?: string;
   GITHUB_CLIENT_ID?: string;
   GITHUB_CLIENT_SECRET?: string;
+  /** Google web client of the connector relay (/connect/*), in another Google project than GOOGLE_CLIENT_ID. Both unset: off. */
+  CONNECT_GOOGLE_CLIENT_ID?: string;
+  /** Worker secret. */
+  CONNECT_GOOGLE_CLIENT_SECRET?: string;
   /** AirAccount passkey sign-in is enabled only when this is exactly "on". */
   AIRACCOUNT?: string;
   /** Passkey sign-in without wallets is enabled only when this is exactly "on"; excludes AIRACCOUNT=on. */

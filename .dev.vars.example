@@ -18,6 +18,12 @@ RESEND_API_KEY=re_xxxxxxxx
 # Local preview builds use: PILOTHOUSE_REDIRECT_URI=dev.pilothouse.preview:/callback
 # PILOTHOUSE_REDIRECT_URI=dev.pilothouse.passport:/callback
 
+# --- Connector authorization relay (/connect/*); off unless both are set ---
+# A Google "web application" client with the callback <BETTER_AUTH_URL>/connect/callback,
+# in another Google project than the one of GOOGLE_CLIENT_ID.
+# CONNECT_GOOGLE_CLIENT_ID=
+# CONNECT_GOOGLE_CLIENT_SECRET=
+
 # --- AirAccount passkey sign-in (everything below is inert unless AIRACCOUNT=on) ---
 # AIRACCOUNT=on
 # WebAuthn rpId; production keeps the default aastar.io, local tests use localhost.
