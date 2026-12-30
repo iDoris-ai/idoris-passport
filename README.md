@@ -79,6 +79,8 @@ iDoris 的统一登录服务（Passport）。纯 [Better Auth](https://www.bette
 2. `CONNECT_GOOGLE_CLIENT_ID` 写进 `vars` 或用 secret；`CONNECT_GOOGLE_CLIENT_SECRET` 只能用 `pnpm wrangler secret put`。
 3. 部署后打开 `/connect/start`（不带参数）：400 表示已启用，404 表示未启用，503 表示配置错误。部署预检读不到 Worker secret，以这一步为准。
 
+Workers Logs 里所有请求网址都不带查询参数（`wrangler.jsonc` 的 `observability.redact_query_string`），因为回调网址里有 Google 的授权码。
+
 `state` 和票据的加密密钥从 `BETTER_AUTH_SECRET` 派生，轮换它会让进行中的连接失败，已发给 App 的 refresh token 不受影响。
 
 ## 社区申请和审核
