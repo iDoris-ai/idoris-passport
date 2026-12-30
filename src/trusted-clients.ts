@@ -229,7 +229,11 @@ export const FIRST_PARTY_CLIENTS: readonly FirstPartyClientSpec[] = [
     kind: "web",
     scopes: ["openid", "email"],
     grantTypes: ["authorization_code"],
-    redirectUris: () => ["https://e.idoris.ai/auth/callback", "https://cloud.idoris.ai/auth/callback"],
+    redirectUris: () => [
+      "https://e.idoris.ai/auth/callback",
+      "https://cloud.idoris.ai/auth/callback",
+      "https://doris.idoris.ai/auth/callback",
+    ],
   },
   {
     clientId: PILOTHOUSE_CLOUD_CONSOLE_CLIENT_ID,

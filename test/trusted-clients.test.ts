@@ -143,6 +143,10 @@ test("the internal sites share one client that only requests verified identity",
   assert.equal(client.skipConsent, false);
   assert.deepEqual(client.scopes, ["openid", "email"]);
   assert.deepEqual(client.grantTypes, ["authorization_code"]);
-  assert.deepEqual(client.redirectUris, ["https://e.idoris.ai/auth/callback", "https://cloud.idoris.ai/auth/callback"]);
+  assert.deepEqual(client.redirectUris, [
+    "https://e.idoris.ai/auth/callback",
+    "https://cloud.idoris.ai/auth/callback",
+    "https://doris.idoris.ai/auth/callback",
+  ]);
   assert.equal(client.enableEndSession, undefined);
 });
