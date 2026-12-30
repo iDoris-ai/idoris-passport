@@ -1,6 +1,7 @@
 import { AUTH_PATH, airAccountEnabled, brandName, createAuth, enabledSocialProviders, passkeySignInEnabled, type Env } from "./auth.ts";
 import { BRAND_LOGO_PATH, DORIS_MASCOT_PATH, brandLogo, logoResponse } from "./brand-assets.ts";
 import { communities } from "./communities.ts";
+import { connect } from "./connect.ts";
 import { listedSites, verifiedClient } from "./community-applications.ts";
 import { homePage } from "./home.ts";
 import { airAccountPage, consentPage, languageOf, passkeySetupPage, passkeysPage, signInPage } from "./pages.ts";
@@ -8,11 +9,13 @@ import { restartUrl } from "./trusted-clients.ts";
 
 export default {
   async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
+    const url = new URL(request.url);
+    // Before createAuth: the connector relay must not depend on sign-in settings.
+    if (url.pathname.startsWith("/connect/")) return connect(request, env);
     // A fresh auth instance per request: a module-level cache would bind the
     // first request's ExecutionContext (and env object) for the worker's
     // whole lifetime.
     const auth = createAuth(env, request);
-    const url = new URL(request.url);
     // The AirAccount surfaces exist only while AIRACCOUNT=on; with the switch
     // off (or unset) they 404 exactly as before.
     const airaccount = airAccountEnabled(env);

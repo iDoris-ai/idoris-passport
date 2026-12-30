@@ -28,6 +28,7 @@ iDoris 的统一登录服务（Passport）。纯 [Better Auth](https://www.bette
 | `PILOTHOUSE_REDIRECT_URI` | Pilothouse 原生回调地址，默认 `dev.pilothouse.passport:/callback`；只接受「反向域名 scheme + `:/callback`」的无 host 格式（如本地预览构建用 `dev.pilothouse.preview:/callback`），非法值启动时报错 |
 | `COMMUNITY_TOWN_REDIRECT_URIS` | Community Town 网页回调，逗号分隔可多个，默认 `https://town.aastar.io/auth/callback`；每项必须是 `https://<host>/auth/callback`（仅 `127.0.0.1` / `localhost` 允许 `http:`，供本地开发），不得带用户名密码、query、hash（末尾单独的 `?`、`#` 也不行），且须与规范化形式一致，非法值启动时报错。回环 `http:` 回调只在 `ENVIRONMENT=local` 时可用，其他环境（含未设置）里配置了也会在授权时被拒 |
 | `PILOTHOUSE_CLOUD_CONSOLE_REDIRECT_URIS` | Pilothouse Cloud 管理网页的授权码回调，规则与 `COMMUNITY_TOWN_REDIRECT_URIS` 相同，默认 `https://cloud-console.idoris.ai/auth/callback` 和会员中心 `https://my.idoris.ai/auth/callback`（两个 Pilothouse 网站共用这个网页客户端）。登出跳回地址不走这个变量，固定为 `https://cloud-console.idoris.ai/` 和 `https://my.idoris.ai/` |
+| `CONNECT_GOOGLE_CLIENT_ID` / `CONNECT_GOOGLE_CLIENT_SECRET` | 连接器授权中转用的 Google web 客户端（secret 用 Worker secret）。两个都不设即关闭（默认），见「连接器授权中转」 |
 | `AIRACCOUNT` | 仅当值恰好为 `on` 时启用 AirAccount Passkey 登录；其他任何值（含未设置）行为与开关前一致 |
 | `ADMIN_EMAILS` | 社区审核管理员，逗号分隔，邮箱须已验证，匹配时忽略大小写。仅用 Worker secret 保存，部署检查禁止写入任何 `vars` 块。未配置时仍接收申请，管理员页面返回 404，日志会提示通知未发送 |
 | `PASSKEY_SIGN_IN` | 仅当值恰好为 `on` 时启用指纹 / Face ID 登录（见下）。不能与 `AIRACCOUNT=on` 同时使用，否则拒绝启动 |
@@ -57,6 +58,28 @@ iDoris 的统一登录服务（Passport）。纯 [Better Auth](https://www.bette
 4. 在 `wrangler.jsonc` 顶层 `vars` 加 `"PASSKEY_SIGN_IN": "on"`，重新部署并用真机验收。`env.aastar` 不能设置这一项。
 
 **回退**：删掉这个变量并重新部署。已绑定的 Passkey 留在数据库里，再次打开后仍可使用。
+
+## 连接器授权中转（`/connect/*`）
+
+桌面 App 经 Passport 完成 Google 授权（目前只有 `gmail`，scope `gmail.readonly`）。Google 客户端密钥只在 Passport；Passport 不保存、不缓存、不记录任何用户令牌，邮件内容也不经过它。不要求登录 Passport。
+
+**默认关闭**：两个变量都没设时 `/connect/*` 返回 404。只设一个、或与登录用的 `GOOGLE_CLIENT_ID` 属于同一个 Google 项目（ID 开头的项目编号相同）时返回 503，登录不受影响。项目必须分开：Google 登录带 `include_granted_scopes=true`，同一项目下的授权会合并，登录令牌可能带上读邮件权限并存进 `account` 表。
+
+| 接口 | 说明 |
+| --- | --- |
+| `GET /connect/start` | 参数 `connector`、`redirect_uri`（只接受 `http://127.0.0.1:<1024–65535>`，无路径）、`state`（1–256 字符）、`code_challenge`、`code_challenge_method=S256`。合法时 302 到 Google，否则 400 页面、不跳转 |
+| `GET /connect/callback` | Google 回调。成功时 302 到 `redirect_uri/?code=<票据>&state=…`，拒绝时 `error=access_denied`，其他错误 `error=server_error`。必须与发起时是同一个浏览器，10 分钟内完成 |
+| `POST /connect/token` | 表单。`grant_type=authorization_code`：`connector`、`code`（票据，5 分钟有效）、`code_verifier`、`redirect_uri`；`grant_type=refresh_token`：`connector`、`refresh_token`。成功只返回 `access_token`、`expires_in`、`scope`、`token_type`、`refresh_token` |
+
+令牌接口的错误：`invalid_grant`（400，需要重新连接）、`invalid_request` / `invalid_target`（400）、`slow_down`（429）、`temporarily_unavailable`（502；配置错误时 503）。只有 `invalid_grant` 表示授权失效。按 IP 限流：`start`、`callback` 每分钟各 200 次，`token` 每分钟 600 次。
+
+**启用**：
+
+1. 另建一个 Google 项目，创建 web 应用类型的 OAuth 客户端，回调填 `<BETTER_AUTH_URL>/connect/callback`。
+2. `CONNECT_GOOGLE_CLIENT_ID` 写进 `vars` 或用 secret；`CONNECT_GOOGLE_CLIENT_SECRET` 只能用 `pnpm wrangler secret put`。
+3. 部署后打开 `/connect/start`（不带参数）：400 表示已启用，404 表示未启用，503 表示配置错误。部署预检读不到 Worker secret，以这一步为准。
+
+`state` 和票据的加密密钥从 `BETTER_AUTH_SECRET` 派生，轮换它会让进行中的连接失败，已发给 App 的 refresh token 不受影响。
 
 ## 社区申请和审核
 
@@ -223,6 +246,7 @@ src/auth.ts               Better Auth 配置（jwt / oauthProvider / emailOTP �
 src/index.ts              Worker 入口：/sign-in、/consent、well-known、/api/auth 转发
 src/pages.ts              登录页 / 同意页（中英双语、内联、CSP nonce）
 src/passkey.ts            指纹登录绑定提示的出现条件与「已提示」cookie（PASSKEY_SIGN_IN=on）
+src/connect.ts            连接器授权中转 /connect/*（不依赖 Better Auth）
 src/trusted-clients.ts    第一方客户端的代码声明（clientDiscovery 扩展）
 src/communities.ts        社区申请、审核、停用与邮件通知
 src/community-applications.ts   申请校验、限额、客户端开通与首页站点

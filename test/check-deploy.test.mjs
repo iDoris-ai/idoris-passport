@@ -38,7 +38,9 @@ function run(cfg, args = [], env = {}) {
     writeFileSync(join(dir, "wrangler.jsonc"), JSON.stringify(cfg));
     const childEnv = { ...process.env, ...env };
     if (!("CLOUDFLARE_ENV" in env)) delete childEnv.CLOUDFLARE_ENV;
-    delete childEnv.BETTER_AUTH_SECRET;
+    for (const name of ["BETTER_AUTH_SECRET", "GOOGLE_CLIENT_ID", "CONNECT_GOOGLE_CLIENT_ID", "CONNECT_GOOGLE_CLIENT_SECRET"]) {
+      if (!(name in env)) delete childEnv[name];
+    }
     const result = spawnSync(process.execPath, [join(dir, "scripts", "check-deploy.mjs"), ...args], { env: childEnv, encoding: "utf8" });
     return { code: result.status, out: `${result.stdout}${result.stderr}` };
   } finally {
@@ -114,5 +116,26 @@ test("the passkey switches: never both on, AIRACCOUNT not at the top level, PASS
       assert.equal(r.code, 1);
       assert.match(r.out, message);
     }
+  }
+});
+
+test("the connector client: secret not in vars, both or neither, another Google project than sign-in", () => {
+  const id = "222-connect.apps.googleusercontent.com";
+  const login = "111-login.apps.googleusercontent.com";
+  // The normal setup: the id in vars, the secret a Worker secret the script cannot see.
+  assert.equal(run(config({ topVars: { CONNECT_GOOGLE_CLIENT_ID: id, GOOGLE_CLIENT_ID: login } }), ["--env", ""]).code, 0);
+  const both = { CONNECT_GOOGLE_CLIENT_ID: id, CONNECT_GOOGLE_CLIENT_SECRET: "s", GOOGLE_CLIENT_ID: login };
+  assert.equal(run(config(), ["--env", ""], both).code, 0);
+  for (const [cfg, env, message] of [
+    [config({ topVars: { CONNECT_GOOGLE_CLIENT_SECRET: "s3cret" } }), {}, /CONNECT_GOOGLE_CLIENT_SECRET must be a Wrangler secret/],
+    [config(), { CONNECT_GOOGLE_CLIENT_ID: id }, /set both/],
+    [config(), { CONNECT_GOOGLE_CLIENT_SECRET: "s3cret" }, /set both/],
+    [config({ topVars: { CONNECT_GOOGLE_CLIENT_ID: id, GOOGLE_CLIENT_ID: "222-login" } }), {}, /another Google project/],
+    [config({ topVars: { CONNECT_GOOGLE_CLIENT_ID: id } }), { GOOGLE_CLIENT_ID: "222-login" }, /another Google project/],
+  ]) {
+    const r = run(cfg, ["--env", ""], env);
+    assert.equal(r.code, 1);
+    assert.match(r.out, message);
+    assert.doesNotMatch(r.out, /s3cret/);
   }
 });
