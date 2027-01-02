@@ -150,3 +150,24 @@ test("the internal sites share one client that only requests verified identity",
   ]);
   assert.equal(client.enableEndSession, undefined);
 });
+
+test("Life Mentor has a web and a native client with email and refresh, and isolates local redirects", async () => {
+  const web = "https://mentor.idoris.ai/api/auth/callback";
+  for (const local of [false, true]) {
+    const discovery = createFirstPartyClientDiscovery(resolveFirstPartyClients(local ? { ENVIRONMENT: "local" } : {}));
+    const ctx = { context: { adapter: { create: async () => undefined } } };
+    for (const [clientId, kind, redirectUris] of [
+      ["life-mentor-web", "web", local ? [web, "http://localhost:3200/api/auth/callback", "http://127.0.0.1:3200/api/auth/callback"] : [web]],
+      ["life-mentor-macos", "native", ["ai.idoris.lifementor:/callback"]],
+    ] as const) {
+      const client = await discovery.resolve(ctx as never, clientId, null);
+      assert.ok(client?.requirePKCE);
+      assert.equal(client.tokenEndpointAuthMethod, "none");
+      assert.equal(client.skipConsent, false);
+      assert.equal(client.applicationType, kind);
+      assert.deepEqual(client.scopes, ["openid", "offline_access", "email"]);
+      assert.deepEqual(client.grantTypes, ["authorization_code", "refresh_token"]);
+      assert.deepEqual(client.redirectUris, redirectUris);
+    }
+  }
+});
