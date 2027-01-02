@@ -236,6 +236,23 @@ export const FIRST_PARTY_CLIENTS: readonly FirstPartyClientSpec[] = [
     ],
   },
   {
+    // The site's Worker serves its callback at /api/auth/callback, not /auth/callback.
+    clientId: "life-mentor-web",
+    name: "Life Mentor",
+    kind: "web",
+    scopes: ["openid", "offline_access", "email"],
+    redirectUris: (env) => env.ENVIRONMENT === "local"
+      ? ["https://mentor.idoris.ai/api/auth/callback", "http://localhost:3200/api/auth/callback", "http://127.0.0.1:3200/api/auth/callback"]
+      : ["https://mentor.idoris.ai/api/auth/callback"],
+  },
+  {
+    clientId: "life-mentor-macos",
+    name: "Life Mentor (macOS)",
+    kind: "native",
+    scopes: ["openid", "offline_access", "email"],
+    redirectUris: () => ["ai.idoris.lifementor:/callback"],
+  },
+  {
     clientId: PILOTHOUSE_CLOUD_CONSOLE_CLIENT_ID,
     name: "Pilothouse Cloud Console",
     kind: "web",

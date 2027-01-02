@@ -810,6 +810,55 @@ test("pilothouse-cloud-console with only openid cannot read email by requesting 
   assertEmailClaimsAbsent(await fetchUserInfo(token.json.access_token), "console openid UserInfo");
 });
 
+// --- Life Mentor (web and native client, email and refresh token) ----------
+for (const [clientId, redirectUri, foreignRedirectUri] of [
+  ["life-mentor-web", "https://mentor.idoris.ai/api/auth/callback", "ai.idoris.lifementor:/callback"],
+  ["life-mentor-macos", "ai.idoris.lifementor:/callback", "https://mentor.idoris.ai/api/auth/callback"],
+]) {
+  test(`${clientId}: consent, email only when asked for, refresh, own callback only`, async () => {
+    const jwk = await jwksEd25519Key();
+    for (const withEmail of [true, false]) {
+      const email = freshEmail();
+      const { verifier, challenge } = pkce();
+      const nonce = b64url(randomBytes(16));
+      const location = await authorizeLocation(authorizeUrl(challenge, {
+        client_id: clientId, redirect_uri: redirectUri, state: "s", nonce, scope: `openid offline_access${withEmail ? " email" : ""}`,
+      }));
+      assert.ok(location.includes("/sign-in"), `expected sign-in redirect, got ${location}`);
+      const session = await signInWithQuery(email, new URL(location, BASE).search.slice(1));
+      assert.ok(session.url.includes("/consent"), `first authorization must show consent, got ${session.url}`);
+      const consent = await post("/oauth2/consent", { accept: true, oauth_query: new URL(session.url, BASE).search.slice(1) }, session.jar);
+      assert.equal(consent.status, 200, `consent failed: ${JSON.stringify(consent.json)}`);
+      assert.ok(consent.json.url.startsWith(`${redirectUri}?`), `expected ${redirectUri}, got ${consent.json.url}`);
+      const code = new URL(consent.json.url).searchParams.get("code")!;
+
+      const token = await postForm("/oauth2/token", {
+        grant_type: "authorization_code", client_id: clientId, code, code_verifier: verifier, redirect_uri: redirectUri,
+      });
+      assert.equal(token.status, 200, `token exchange failed: ${JSON.stringify(token.json)}`);
+      const payload = assertValidIdToken(token.json.id_token, { aud: clientId, nonce }, jwk);
+      const userInfo = await fetchUserInfo(token.json.access_token);
+      for (const [label, record] of [["id_token", payload], ["UserInfo", userInfo]] as const) {
+        if (!withEmail) { assertEmailClaimsAbsent(record, label); continue; }
+        assert.equal(record.email, email, label);
+        assert.equal(record.email_verified, true, label);
+      }
+
+      const refreshed = await postForm("/oauth2/token", {
+        grant_type: "refresh_token", client_id: clientId, refresh_token: token.json.refresh_token,
+      });
+      assert.equal(refreshed.status, 200, `refresh failed: ${JSON.stringify(refreshed.json)}`);
+      assert.equal(assertValidIdToken(refreshed.json.id_token, { aud: clientId }, jwk).sub, payload.sub);
+    }
+
+    for (const bad of [foreignRedirectUri, "https://mentor.idoris.ai/auth/callback", "https://evil.example/api/auth/callback"]) {
+      const res = await fetch(authorizeUrl(undefined, { client_id: clientId, redirect_uri: bad }), { redirect: "manual" });
+      const target = (res.headers.get("location") ?? "") + (res.status === 200 ? await res.text() : "");
+      assert.ok(res.status !== 429 && !target.includes("/sign-in"), `${bad} must not reach the sign-in page (${res.status} ${target})`);
+    }
+  });
+}
+
 test("any profile request is rejected at authorize", async () => {
   const profileOnly = await authorizeLocation(authorizeUrl(pkce().challenge, { scope: "openid profile" }));
   assert.ok(!profileOnly.includes("/sign-in"), `profile must not enter the sign-in page, got ${profileOnly}`);

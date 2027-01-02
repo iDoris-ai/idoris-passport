@@ -236,7 +236,7 @@ Pilothouse Cloud 管理网页是第一方公开客户端（`kind: web`），写�
 ## 安全说明
 
 - **客户端登记**。动态注册（`POST /oauth2/register`）关闭，官方 `clientPrivileges` 对 create/update/delete/rotate/list/read 全部拒绝。第一方客户端由代码声明，社区客户端由管理员审核通过后使用 Better Auth adapter 开通。
-- **权限范围**。provider 签发 `openid`、`offline_access`、`email`。只有登记了 `email` 的 `nextstop-web`、`eduai-web`、`idoris-subsites-web` 和 `pilothouse-cloud-console` 能申请它，并在 id_token 和 UserInfo 里拿到 `email` 与 `email_verified`。发现文档的 `claims_supported` 不含这两个名字，所以其他客户端不能靠 OIDC `claims` 参数把它们要出来。开启 AirAccount 时，demo 和获批社区客户端可以申请 `openid wallet`。`profile` 不签发。
+- **权限范围**。provider 签发 `openid`、`offline_access`、`email`。只有登记了 `email` 的 `nextstop-web`、`eduai-web`、`idoris-subsites-web`、`life-mentor-web`、`life-mentor-macos` 和 `pilothouse-cloud-console` 能申请它，并在 id_token 和 UserInfo 里拿到 `email` 与 `email_verified`。发现文档的 `claims_supported` 不含这两个名字，所以其他客户端不能靠 OIDC `claims` 参数把它们要出来。开启 AirAccount 时，demo 和获批社区客户端可以申请 `openid wallet`。`profile` 不签发。
 - **自定义 scheme 的平台限制**：`dev.pilothouse.passport` 这类自定义 scheme 可以被另一只 macOS App 声明。PKCE S256 能挡住「截走别人发起的授权码」，挡不住「恶意 App 自己发起授权、用户在真登录页上同意、回调落回这只 App」——这是公开客户端 + 自定义 scheme 的平台限制，不是实现漏洞。
 - **jwt 插件的 `/api/auth/token`**：该端点会签发一把与 id_token 同源（同一 JWKS 私钥）的 JWT，但它的 `aud` 是 issuer 自己、载荷是用户记录，不是 OAuth id_token。Pilothouse 必须核对 `aud === pilothouse-macos`，不能只认 issuer 和签名。
 - **密钥**：`BETTER_AUTH_SECRET` 至少 32 个随机字符，短密钥启动即报错；日志只输出 warn 及以上，不记录验证码、令牌、cookie。
@@ -275,3 +275,5 @@ NextStop (`nextstop-web`) 使用授权码、PKCE 和 `openid email`。回调为 
 EDUAI (`eduai-web`) 使用授权码、PKCE 和 `openid email`，不登记 `offline_access`（不签发 refresh_token，12 小时会话由 EDUAI 自己维护）。回调为 https://edu.idoris.ai/auth/callback；本地环境（`ENVIRONMENT=local`）另允许 http://127.0.0.1:3088/auth/callback。支持 RP-Initiated Logout（`enableEndSession: true`），登出跳回 https://edu.idoris.ai/saas/ 。
 
 iDoris 内部子站 (`idoris-subsites-web`) 使用授权码、PKCE 和 `openid email`，三个站共用一个客户端。回调为 https://e.idoris.ai/auth/callback 、https://cloud.idoris.ai/auth/callback 和 https://agent24.idoris.ai/auth/callback 。Passport 不限制谁能登录，由子站自己按 `email_verified` 和邮箱域名放行。
+
+Life Mentor 有网页 (`life-mentor-web`) 和桌面 (`life-mentor-macos`) 两个客户端，都使用授权码、PKCE 和 `openid offline_access email`（可以签发 refresh_token）。网页回调为 https://mentor.idoris.ai/api/auth/callback （由它的 Worker 处理）；本地环境（`ENVIRONMENT=local`）另允许 `http://localhost:3200/api/auth/callback` 和 `http://127.0.0.1:3200/api/auth/callback`。桌面回调为 `ai.idoris.lifementor:/callback`。
